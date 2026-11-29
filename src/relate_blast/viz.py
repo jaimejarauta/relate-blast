@@ -266,6 +266,11 @@ def _columns(rows: list[dict], adv: dict, max_nodes: int) -> dict:
 
 
 def build(store: Store, project: str | None = None, min_severity: str | None = None, max_nodes: int = 120) -> str:
+    with store.snapshot():
+        return _build(store, project, min_severity, max_nodes)
+
+
+def _build(store: Store, project: str | None, min_severity: str | None, max_nodes: int) -> str:
     rows = analysis.exposure(store, project, min_severity)
     adv: dict[str, dict[str, str]] = {}
     for r in rows:

@@ -140,7 +140,7 @@ The two-repo decision: `webshop` and `admin-portal` are separate projects that b
 | `blast exposure` | which advisories reach which project, via which dependency chain |
 | `blast fix` | greedy plan (heuristic, not proven minimal) of upgrades ranked by potential exposure covered. A package only counts if it sits on **every returned path** to the vulnerable version. Reports `own`, `downstream` (needs the new release to drop the child) and `no fix available` separately; target versions that a known advisory reopens are skipped or flagged |
 | `blast shared` | vulnerable package versions reached by several projects at once |
-| `blast cypher` | print every Cypher query Blast runs in Relate |
+| `blast cypher` | print the analysis Cypher queries Blast runs in Relate (reads; writes live in ingest.py/advisories.py) |
 | `blast why PKG[@VER]` | one shortest chain from each project (chains deeper than 64 edges are not followed) to a package |
 | `blast check PKG[@VER]` | pre-change blast radius: advisories, who depends on it, a candidate version to move to |
 | `blast diff OLD NEW` | exposure introduced / resolved between two lockfiles, using the loaded advisory feed (`--fail-on-new` for CI; a version the feed was never queried for can hide advisories) |

@@ -69,14 +69,17 @@ def _prune(db) -> None:
     kids: dict[tuple, list[str]] = {}
     for r in db.execute("MATCH (a:Package)-[e:DEPENDS_ON]->(b:Package) RETURN a.id AS a, b.id AS b, e.project AS p"):
         kids.setdefault((r["p"], r["a"]), []).append(r["b"])
-    seen: set[str] = set()
+    seen: set[str] = set()  # packages reachable by at least one project
+    seen_p: set[tuple] = set()  # (project, package) already walked: edges are project-scoped
     for r in db.execute("MATCH (pr:Project)-[:DIRECT]->(p:Package) RETURN pr.name AS p, p.id AS id"):
         todo = [r["id"]]
         seen.add(r["id"])
+        seen_p.add((r["p"], r["id"]))
         while todo:
             for k in kids.get((r["p"], todo.pop()), []):
-                if k not in seen:
-                    seen.add(k)
+                seen.add(k)
+                if (r["p"], k) not in seen_p:
+                    seen_p.add((r["p"], k))
                     todo.append(k)
     dead = [r["id"] for r in db.execute("MATCH (p:Package) RETURN p.id AS id") if r["id"] not in seen]
     for ch in _chunks(dead):

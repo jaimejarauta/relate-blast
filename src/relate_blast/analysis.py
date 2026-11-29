@@ -124,7 +124,9 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
     so replacing it really removes the exposure (assuming its replacement stops pulling
     the vulnerable version in; for transitive nodes that is the thing to verify).
     """
-    rows = exposure(store, project, min_severity)
+    with store.snapshot():  # exposure rows and advisory index from one consistent view
+        rows = exposure(store, project, min_severity)
+        index = advisory_index(store)
     chains: dict[tuple, list[list[str]]] = defaultdict(list)
     meta: dict[tuple, dict] = {}
     for r in rows:
@@ -137,7 +139,6 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
         for node in common:
             covers[node].add(k)
     leaf_fix = _leaf_fixes(rows)
-    index = advisory_index(store)
     reopen: dict[str, list[str]] = {}
     for pkg, f in list(leaf_fix.items()):
         if f:
@@ -152,7 +153,10 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
         def score(node):
             got = covers[node] & remaining
             w = sum(1 + sev_rank(meta[k]["severity"]) for k in got)
-            return (w, len(got), node in leaf_fix, node in direct_ids, node)
+            # a vulnerable package with no known-safe version cannot fix anything by upgrading:
+            # rank it after every actionable node so it never hides a parent upgrade
+            actionable = not (node in leaf_fix and leaf_fix[node] is None)
+            return (actionable, w, len(got), node in leaf_fix, node in direct_ids, node)
         best = max(covers, key=score)
         got = covers[best] & remaining
         if not got:
@@ -218,8 +222,9 @@ def _why_reverse(store: Store, name: str, ver: str, project: str | None) -> list
 def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> dict:
     """Pre-change check: what does ``name[@version]`` expose, and who depends on it?"""
     name, ver = split_spec(package)
-    pk = store.run(CHECK_CYPHER, {"name": name, "ver": ver, "eco": ecosystem})
-    index = advisory_index(store)
+    with store.snapshot():
+        pk = store.run(CHECK_CYPHER, {"name": name, "ver": ver, "eco": ecosystem})
+        index = advisory_index(store)
     results = []
     for p in pk:
         dependents = store.run(DEPENDENTS_CYPHER, {"id": p["id"]})[0]["n"]

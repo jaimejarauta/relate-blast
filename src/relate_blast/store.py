@@ -28,6 +28,7 @@ SCHEMA = [
 class Store:
     def __init__(self, path: str = DEFAULT_DB):
         self.path = path
+        self._shared = None
         self._mem = relate.connect(":memory:") if path == ":memory:" else None
         if self._mem is not None:
             self._init(self._mem)
@@ -50,6 +51,9 @@ class Store:
         if self._mem is not None:
             yield self._mem
             return
+        if self._shared is not None and not write:
+            yield self._shared  # inside snapshot(): every read sees the same connection
+            return
         deadline = time.monotonic() + LOCK_WAIT_S
         while True:
             try:
@@ -65,6 +69,19 @@ class Store:
             yield db
         finally:
             db.close()
+
+    @contextmanager
+    def snapshot(self):
+        """Run several reads on ONE connection so a concurrent feed refresh cannot mix snapshots."""
+        if self._mem is not None or self._shared is not None:
+            yield
+            return
+        with self.session() as db:
+            self._shared = db
+            try:
+                yield
+            finally:
+                self._shared = None
 
     @property
     def enforces_read_only(self) -> bool:

@@ -23,7 +23,7 @@ Blast parses real lockfiles (npm, uv, poetry, Cargo, pinned requirements) into a
 - **what-if diff (`diff`)**: load a hypothetical lockfile into a throw-away in-memory Relate graph and compare exposure before merging; our demo batch upgrade resolves 15 advisories and introduces 28 more advisories, per the loaded feed (which includes the candidate lockfile's versions), with a CI exit code;
 - **interactive blast-radius view (`viz`)**: a self-contained offline HTML page with the vulnerable package in the centre, dependent chains fanning out ring by ring to the projects, a severity colour scale and click-to-show upgrade path;
 - **MCP server**: eight tools so Claude Code, Codex or Gemini CLI check blast radius before editing dependencies, with read-only Cypher enforced by Relate's read-only open.
-`blast cypher` prints every query Blast runs, and the README shows them.
+`blast cypher` prints the analysis queries Blast runs (the graph reads), and the README shows them.
 
 ### How we built it with Relate
 Single-file mode (`data/blast.rl`, committed and inspectable). Relate holds an exclusive lock per open store, so Blast opens the file per call (about 4 ms) with a short retry; several agent processes share one graph safely (tested with 4 concurrent processes). Cypher 25 features: variable-length paths, `nodes(path)`, `UNWIND ... MERGE` batch loads, range indexes, `OPTIONAL MATCH` with `collect`. Python binding `relate-db`, MCP Python SDK. No LLM and no API key are needed, so judges can run everything offline.

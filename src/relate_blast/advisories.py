@@ -66,6 +66,8 @@ def dedupe(records: list[dict]) -> list[dict]:
         for (eco, pkg, _), kept in keep.items():
             if eco == r["ecosystem"] and pkg == r["package"] and group & ({kept["id"]} | set(kept["aliases"])):
                 kept["aliases"] = sorted(set(kept["aliases"]) | group - {kept["id"]})
+                kept["ranges"] = kept["ranges"] + [x for x in r["ranges"] if x not in kept["ranges"]]  # union: an affected entry must not be lost
+                kept["versions"] = sorted(set(kept.get("versions", [])) | set(r.get("versions", [])))
                 dup = True
                 break
         if not dup:
@@ -86,6 +88,9 @@ def _canon(eco: str, name: str) -> str:
 
 def load_records(store: Store, records: list[dict]) -> int:
     """Upsert advisories then recompute AFFECTS edges (one write session). Returns number of AFFECTS edges."""
+    for r in records:  # validate BEFORE deleting the existing feed (writes autocommit)
+        if not all(isinstance(r.get(k), str) and r[k] for k in ("id", "ecosystem", "package", "severity")):
+            raise ValueError(f"invalid advisory record, feed left unchanged: {str(r)[:120]}")
     rows = [
         {
             "id": r["id"],
@@ -172,12 +177,15 @@ def fetch_osv(packages: list[tuple[str, str, str]]) -> list[dict]:
     ids: set[str] = set()
     for i in range(0, len(packages), 500):
         chunk = packages[i : i + 500]
-        res = _post(
-            f"{OSV}/querybatch",
-            {"queries": [{"package": {"ecosystem": e, "name": n}, "version": v} for e, n, v in chunk]},
-        )
-        for r in res.get("results", []):
-            ids.update(v["id"] for v in r.get("vulns", []))
+        queries = [{"package": {"ecosystem": e, "name": n}, "version": v} for e, n, v in chunk]
+        while queries:  # follow next_page_token until every query is exhausted
+            res = _post(f"{OSV}/querybatch", {"queries": queries})
+            nxt = []
+            for q, r in zip(queries, res.get("results", [])):
+                ids.update(v["id"] for v in r.get("vulns", []))
+                if r.get("next_page_token"):
+                    nxt.append({**q, "page_token": r["next_page_token"]})
+            queries = nxt
     records: list[dict] = []
     for vid in sorted(ids):
         records.extend(normalize(_get(f"{OSV}/vulns/{vid}")))

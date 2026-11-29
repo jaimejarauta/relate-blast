@@ -53,7 +53,7 @@ def cmd_exposure(a, store):
         print("no known exposure")
         return
     for r in rows[: a.limit]:
-        fix = f"fix >= {r['fixed']}" if r["fixed"] else "no fix released"
+        fix = f"fixed in {r['fixed']} (check later versions)" if r["fixed"] else "no fix released"
         via = " > ".join(short(x) for x in min(r["chains"], key=len))
         extra = f" (+{r['paths'] - 1} more path{'s' if r['paths'] > 2 else ''})" if r["paths"] > 1 else ""
         print(f"{sev(r['severity'])} {r['project']:<10} {r['advisory']:<22} {via}{extra}  [{fix}]")
@@ -129,7 +129,7 @@ def cmd_check(a, store):
     for p in r["results"]:
         print(f"{p['package']}  {p['verdict']}  | {p['transitive_dependents']} transitive dependents in {', '.join(p['projects_affected']) or '-'}")
         for adv in p["advisories"][:8]:
-            print(f"   {sev(adv['severity'])} {adv['id']}  {adv['summary'][:70]}  [fix >= {adv['fixed'] or 'n/a'}]")
+            print(f"   {sev(adv['severity'])} {adv['id']}  {adv['summary'][:70]}  [{('fixed in ' + adv['fixed']) if adv['fixed'] else 'no fix released'}]")
         if len(p["advisories"]) > 8:
             print(f"   ... {len(p['advisories']) - 8} more")
         if p["fix_to"]:
@@ -138,6 +138,9 @@ def cmd_check(a, store):
 
 def cmd_diff(a, store):
     recs = advisories.export_records(store)
+    if not recs:
+        print("error: advisory feed is empty (run `blast advisories load` or `blast advisories sync` first); refusing to report a clean diff", file=sys.stderr)
+        sys.exit(2)
     mem = Store(":memory:")
     ingest.ingest(mem, [parse_lockfile(a.old, "before"), parse_lockfile(a.new, "after")])
     advisories.load_records(mem, recs)

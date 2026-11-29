@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from relate_blast import viz, advisories, analysis, ingest, versions
 from relate_blast.parsers import parse_lockfile
 from relate_blast.store import Store
@@ -339,3 +341,60 @@ def test_candidates_dir_is_skipped_only_under_examples(tmp_path):
 def test_viewer_name_field_handles_scoped_packages(tiny):
     rows = [{"project": "p", "advisory": "A", "severity": "HIGH", "summary": "", "fixed": "2.0.0", "package": "npm:@s/n@1.0.0", "chain": ["npm:@s/n@1.0.0"], "direct": "x", "depth": 0, "dev": False}]
     assert viz.focus_data(rows)[0]["name"] == "@s/n"
+
+
+def test_unfixable_leaf_does_not_hide_parent_upgrade():
+    from relate_blast.parsers import Lock, pid
+
+    s = Store(":memory:")
+    lk = Lock("app", "npm", "x/package-lock.json")
+    for n, v in [("p", "1.0.0"), ("c", "1.0.0")]:
+        lk.packages[pid("npm", n, v)] = (n, v)
+    P = lambda n: next(i for i in lk.packages if f":{n}@" in i)
+    lk.edges |= {(P("p"), P("c"))}
+    lk.direct = {P("p"): False}
+    ingest.ingest(s, [lk])
+    advisories.load_records(s, [{"id": "NOFIX", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "CRITICAL", "summary": "", "ranges": [{"introduced": "0"}], "versions": []}])
+    steps = analysis.fix_plan(s)["steps"]
+    assert steps[0]["package"].startswith("npm:p@")  # the parent option is offered, not hidden behind the unfixable leaf
+
+
+def test_snapshot_shares_one_connection(tmp_path):
+    s = Store(str(tmp_path / "s.rl"))
+    with s.snapshot():
+        assert s._shared is not None
+        with s.session() as db:
+            assert db is s._shared
+    assert s._shared is None
+
+
+def test_prune_keeps_other_projects_children():
+    from relate_blast.parsers import Lock, pid
+
+    def lock(project, child):
+        lk = Lock(project, "npm", f"{project}/package-lock.json")
+        for n, v in [("shared", "1.0.0"), (child, "1.0.0")]:
+            lk.packages[pid("npm", n, v)] = (n, v)
+        P = lambda n: next(i for i in lk.packages if f":{n}@" in i)
+        lk.edges = {(P("shared"), P(child))}
+        lk.direct = {P("shared"): False}
+        return lk
+
+    s = Store(":memory:")
+    ingest.ingest(s, [lock("p1", "k1"), lock("p2", "k2")])
+    ids = {r["id"] for r in s.run("MATCH (p:Package) RETURN p.id AS id")}
+    assert {"npm:k1@1.0.0", "npm:k2@1.0.0"} <= ids
+
+
+def test_bad_advisory_record_leaves_feed_unchanged(tiny):
+    before = len(advisories.export_records(tiny))
+    with pytest.raises(ValueError):
+        advisories.load_records(tiny, [{"id": "X", "aliases": [], "ecosystem": "npm", "package": None, "severity": "HIGH", "summary": "", "ranges": [], "versions": []}])
+    assert len(advisories.export_records(tiny)) == before
+
+
+def test_dedupe_unions_ranges():
+    a = {"id": "GHSA-1", "aliases": ["CVE-1"], "ecosystem": "npm", "package": "x", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0", "fixed": "1.0.0"}], "versions": []}
+    b = {**a, "id": "CVE-1", "aliases": [], "ranges": [{"introduced": "2.0.0", "fixed": "2.1.0"}]}
+    (m,) = advisories.dedupe([a, b])
+    assert len(m["ranges"]) == 2
