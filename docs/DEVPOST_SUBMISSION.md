@@ -19,7 +19,7 @@ Vulnerability scanners print flat lists. But dependency risk is a graph problem:
 Blast parses real lockfiles (npm, uv, poetry, Cargo, pinned requirements) into a Relate graph, `(Project)-[:DIRECT]->(Package)-[:DEPENDS_ON]->(Package)<-[:AFFECTS]-(Advisory)`, and joins them with public OSV advisories. It answers:
 - **exposure**: which advisory reaches which project, through which chain (variable-length Cypher paths walked backwards from the advisory);
 - **fix**: a greedy set cover for the fewest upgrades that clear the most exposure, counting a package only if it sits on every path to the vulnerable version;
-- **diff**: exposure introduced and resolved between two lockfiles (our demo: bumping axios resolves 12 and introduces 28), with a CI exit code;
+- **diff**: exposure introduced and resolved between two lockfiles (our demo batch upgrade, led by axios 0.21 to 1.6, resolves 15 and introduces 28), with a CI exit code;
 - **check / why**: the pre-change blast radius of a package and why it is in a project;
 - **viz**: a self-contained interactive HTML graph;
 - **MCP server**: seven tools so Claude Code, Codex or Gemini CLI check blast radius before editing dependencies, with read-only Cypher enforced by Relate's read-only open.
@@ -31,7 +31,7 @@ Single-file mode (`data/blast.rl`, committed and inspectable). Relate holds an e
 Relate's single-process model (solved with open-per-call locking); resolving npm's nested `node_modules` and uv's multi-version packages into correct dependency edges; making the fix plan honest (a node covers an exposure only if it is on every path).
 
 ### Accomplishments
-Real lockfiles generated with npm/uv/cargo, a real OSV snapshot, 14 passing tests, a rebuild-from-scratch command that reproduces the committed store, and an agent-ready MCP surface.
+Real lockfiles generated with npm/uv/cargo, a real OSV snapshot, 20 passing tests, a rebuild-from-scratch command that reproduces the committed store, and an agent-ready MCP surface.
 
 ### What we learned
 An embedded graph removes the usual friction: the whole analysis is one file that can be committed, diffed in CI and handed to an agent.

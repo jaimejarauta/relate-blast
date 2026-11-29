@@ -83,6 +83,8 @@ def make_server(db_path: str = DEFAULT_DB) -> FastMCP:
     def run_cypher(query: str, limit: int = 25) -> dict:
         """Read-only Cypher against the graph. Schema: (Project)-[:DIRECT]->(Package)-[:DEPENDS_ON]->(Package)<-[:AFFECTS {fixed}]-(Advisory)."""
         limit = max(1, min(limit, 200))
+        if not store.enforces_read_only:
+            return {"error": "run_cypher is disabled for in-memory stores (read-only cannot be enforced); use a file-backed --db"}
         try:
             with store.session(write=False) as db:
                 res = db.execute(query)

@@ -143,3 +143,58 @@ def test_cypher_tool_returns_plain_rows(tmp_path):
     out = asyncio.run(srv.call_tool("run_cypher", {"query": "MATCH (n:Package {name:'regex'}) RETURN n"}))
     text = json.dumps(out, default=str)
     assert "regex" in text and "Node(" not in text
+
+
+# ---- regressions from the Codex review
+def test_edges_are_scoped_per_project():
+    from relate_blast.parsers import Lock
+    s = Store(":memory:")
+    def lock(proj, child):
+        lk = Lock(proj, "npm", f"{proj}/package-lock.json")
+        for n, v in [("parent", "1.0.0"), (child[0], child[1])]:
+            lk.packages[f"npm:{n}@{v}"] = (n, v)
+        lk.edges.add(("npm:parent@1.0.0", f"npm:{child[0]}@{child[1]}"))
+        lk.direct = {"npm:parent@1.0.0": False}
+        return lk
+    ingest.ingest(s, [lock("old", ("child", "1.0.0")), lock("new", ("child", "2.0.0"))])
+    advisories.load_records(s, [{"id": "X-1", "aliases": [], "ecosystem": "npm", "package": "child", "severity": "HIGH",
+                                 "summary": "", "ranges": [{"introduced": "0", "fixed": "2.0.0"}], "versions": []}])
+    assert {r["project"] for r in analysis.exposure(s)} == {"old"}  # 'new' must not inherit old's child
+    ingest.ingest(s, [lock("old", ("child", "2.0.0"))])  # rescan replaces its edges
+    assert analysis.exposure(s) == []
+    assert "npm:child@1.0.0" not in {r["id"] for r in s.run("MATCH (p:Package) RETURN p.id AS id")}
+
+
+def test_fix_plan_no_target_when_an_advisory_is_unfixed(tiny):
+    advisories.load_records(tiny, [
+        {"id": "A", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0", "fixed": "2.0.0"}], "versions": []},
+        {"id": "B", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0"}], "versions": []},
+    ])
+    step = analysis.fix_plan(tiny)["steps"][0]
+    assert step["upgrade_to"] is None and analysis.blast_radius(tiny, "c")["results"][0]["fix_to"] == "2.0.0"
+
+
+def test_version_edge_cases():
+    assert versions.cmp("1.0.0-rc.10", "1.0.0-rc.2") == 1
+    assert versions.cmp("1!1.0", "2.0") == 1
+    assert versions.in_ranges("1.5", [{"introduced": "1.0", "limit": "1.4"}]) is None
+    assert versions.in_ranges("2.0.1", [{"introduced": "0", "fixed": "1.0.1"}, {"introduced": "2.0.0", "fixed": "2.0.3"}], ["2.0.1"]) == "2.0.3"
+
+
+def test_scoped_names_and_pypi_normalisation(tiny):
+    assert analysis.split_spec("@scope/pkg@1.2.3") == ("@scope/pkg", "1.2.3")
+    assert analysis.split_spec("@scope/pkg") == ("@scope/pkg", "")
+    assert analysis.split_spec("lodash") == ("lodash", "")
+
+
+def test_requirements_only_exact_pins(tmp_path):
+    (tmp_path / "requirements.txt").write_text("a==1.*\nb==1!2.0\nc==3.0 ; python_version>'3'\n")
+    lk = parse_lockfile(str(tmp_path / "requirements.txt"), "r")
+    assert set(lk.direct) == {"PyPI:b@1!2.0", "PyPI:c@3.0"}
+
+
+def test_cypher_tool_disabled_without_file_store():
+    import asyncio
+    from relate_blast.mcp_server import make_server
+    out = asyncio.run(make_server(":memory:").call_tool("run_cypher", {"query": "RETURN 1"}))
+    assert "disabled" in json.dumps(out, default=str)

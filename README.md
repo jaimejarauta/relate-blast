@@ -8,7 +8,7 @@ Built for the Relate by Neo4j Hackathon. No LLM, no API key, no server: `pip ins
 
 ## Use case
 
-Intended user: a developer (or a coding agent acting for one) who owns several projects across ecosystems. A scanner tells you "lodash 4.17.15 is vulnerable". It does not tell you that the same package reaches `webshop` twice (directly and through `mocha > yargs-unparser`), that the upgrade you were about to make (axios 0.21 to 1.6) introduces more new advisories than it resolves, or which three bumps clear 60 percent of everything. Those are graph questions: shared nodes, diamonds, variable-length paths.
+Intended user: a developer (or a coding agent acting for one) who owns several projects across ecosystems. A scanner tells you "lodash 4.17.15 is vulnerable". It does not tell you that the same package reaches `webshop` twice (directly and through `mocha > yargs-unparser`), that the batch upgrade you were about to merge (axios 0.21 to 1.6, express, jsonwebtoken, lodash) introduces nearly twice as many new advisories as it resolves, or which three bumps clear 65 percent of everything. Those are graph questions: shared nodes, diamonds, variable-length paths.
 
 What connects to what:
 
@@ -19,7 +19,7 @@ What connects to what:
 ## How it uses Relate
 
 - **Mode: single file** (`data/blast.rl`, committed, 0.4 MB). Why: one store per workspace that you can copy, commit, diff in CI and hand to an agent; no server to run. Relate holds an exclusive lock while a store is open, so Blast opens it per call (about 4 ms) and retries briefly, which lets several agents and CLIs share the file safely (tested with 4 concurrent processes).
-- **What the graph models:** 4 projects, 314 package versions, 674 dependency edges, 152 advisories, 142 advisory-to-package matches in the demo store.
+- **What the graph models:** 4 projects, 314 package versions, 1130 project-scoped dependency edges, 152 advisories, 142 advisory-to-package matches in the demo store.
 - **Cypher 25 features used:** variable-length paths `[:DEPENDS_ON*0..20]` walked backwards from a selective advisory node, `nodes(path)`, parameterised `UNWIND ... MERGE` batch loads, range indexes, list comprehensions, `OPTIONAL MATCH` with `collect`.
 - **Python binding** (`pip install relate-db`), `read_only=True` opens for the MCP query tool (Relate itself rejects writes), single `.rl` store.
 - Inspect the store yourself: the exact exposure query is printed in the viewer, `blast query "MATCH ..."` runs raw Cypher, or open `data/blast.rl` with the `relate` CLI.
@@ -58,14 +58,14 @@ blast --db my.rl exposure
 
 ```
 $ blast fix --limit 4
-154 exposures over 175 dependency paths. Greedy plan:
- 1. pillow@9.5.0 -> >= 13.0.0  [vulnerable package]  clears 55 (CRITICAL) in ml-api       | cumulative 55/154
- 2. axios@1.6.0 -> >= 1.20.0   [vulnerable package]  clears 27 (HIGH) in webshop-next     | cumulative 82/154
- 3. mocha@8.0.1                [direct dependency]   clears 17 (HIGH) in webshop, webshop-next | cumulative 99/154
- 4. requests@2.25.1 -> >= 2.33.0 [vulnerable package] clears 13 (HIGH) in ml-api          | cumulative 112/154
+147 exposures over 168 dependency paths. Greedy plan:
+ 1. pillow@9.5.0 -> >= 13.0.0  [vulnerable package]  clears 55 (CRITICAL) in ml-api  | cumulative 55/147
+ 2. axios@1.6.0 -> >= 1.20.0  [vulnerable package]  clears 27 (HIGH) in webshop-next  | cumulative 82/147
+ 3. requests@2.25.1 -> >= 2.33.0  [vulnerable package]  clears 13 (HIGH) in ml-api  | cumulative 95/147
+ 4. express@4.17.1 -> >= 4.20.0  [vulnerable package]  clears 13 (HIGH) in webshop  | cumulative 108/147
 
 $ blast diff examples/webshop/package-lock.json examples/webshop-next/package-lock.json
-  introduced: 28   resolved: 12   unchanged: 16        # bumping axios 0.21 -> 1.6 trades old advisories for newer ones
+  introduced: 28   resolved: 15   unchanged: 13        # batch upgrade (axios 0.21 -> 1.6 dominates) trades old advisories for newer ones
 ```
 
 (Advisory data is a live OSV snapshot taken 2026-11-29; counts in your run match the committed snapshot.)
@@ -101,12 +101,13 @@ Codex / Gemini CLI / any MCP client: command `/ABS/PATH/.venv/bin/blast`, args `
 ## Tests
 
 ```bash
-pip install -e '.[dev]' && pytest -q      # 14 tests: parsers on real lockfiles, version ranges, path/diamond logic, fix plan, diff, MCP read-only guard, 4 concurrent processes on one store
+pip install -e '.[dev]' && pytest -q      # 20 tests: parsers on real lockfiles, version ranges, path/diamond logic, fix plan, diff, MCP read-only guard, 4 concurrent processes on one store
 ```
 
 ## Limits (honest list)
 
 - Version comparison is a compact comparator, not a full semver/PEP 440 implementation (pre-release edge cases may differ). Peer dependencies and npm workspaces are ignored; `package-lock.json` v1 is unsupported.
+- Poetry edges link to every locked version of a dependency name (constraints are not evaluated); Cargo identity ignores the registry/git source. Chains deeper than 64 edges are not followed. Writes are not wrapped in one explicit transaction (one write session per command).
 - Advisories are matched by package version only, not by reachability of the vulnerable function, so "exposed" means "a vulnerable version is in the dependency graph".
 - The fix plan is a heuristic: bumping a transitive parent clears the exposure only if its new release stops pulling the vulnerable version; the report says which role each step has.
 - Relate is a single-process engine; Blast shares the file by open-per-call locking, which suits agent tool calls but not high-write workloads.

@@ -8,16 +8,23 @@ from .advisories import sev_rank
 from .store import Store
 from .versions import vkey
 
-MAX_DEPTH = 20
+MAX_DEPTH = 64  # dependency chains deeper than this are not followed
 
 # Walk from the advisory outwards: selective start, so no blind expansion of the whole DAG.
 EXPOSURE_CYPHER = f"""
 MATCH path = (a:Advisory)-[x:AFFECTS]->(v:Package)<-[:DEPENDS_ON*0..{MAX_DEPTH}]-(d:Package)<-[dr:DIRECT]-(pr:Project)
-WHERE $project IS NULL OR pr.name = $project
+WHERE ($project IS NULL OR pr.name = $project)
+  AND all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name)
 RETURN pr.name AS project, a.id AS advisory, a.severity AS severity, a.summary AS summary,
        x.fixed AS fixed, v.id AS package, dr.dev AS dev,
        [n IN nodes(path) | coalesce(n.id, n.name)] AS rev_chain
 """
+
+
+def split_spec(spec: str) -> tuple[str, str]:
+    """'name', 'name@1.2', '@scope/name', '@scope/name@1.2' -> (name, version or '')."""
+    i = spec.rfind("@")
+    return (spec, "") if i <= 0 else (spec[:i], spec[i + 1 :])
 
 
 def exposure(store: Store, project: str | None = None, min_severity: str | None = None) -> list[dict]:
@@ -111,20 +118,22 @@ def _sev_of(meta: dict, items: set, adv: str) -> str:
     return next(meta[k]["severity"] for k in items if k[1] == adv)
 
 
-def _leaf_fixes(rows: list[dict]) -> dict[str, str]:
-    out: dict[str, str] = {}
+def _leaf_fixes(rows: list[dict]) -> dict[str, str | None]:
+    """Version that clears every advisory on a package; None if any advisory has no fix yet."""
+    out: dict[str, str | None] = {}
+    unfixed: set[str] = set()
     for r in rows:
-        f = r["fixed"]
-        if f and (r["package"] not in out or vkey(f) > vkey(out[r["package"]])):
-            out[r["package"]] = f
-        elif r["package"] not in out:
-            out[r["package"]] = ""
-    return {k: (v or None) for k, v in out.items()}
+        pkg, f = r["package"], r["fixed"]
+        if not f:
+            unfixed.add(pkg)
+        if pkg not in out or (f and (out[pkg] is None or vkey(f) > vkey(out[pkg]))):
+            out[pkg] = f or out.get(pkg)
+    return {k: (None if k in unfixed else v) for k, v in out.items()}
 
 
 def why(store: Store, package: str, project: str | None = None) -> list[dict]:
     """Shortest dependency chain from every project to every package matching ``package``."""
-    name, _, ver = package.partition("@")
+    name, ver = split_spec(package)
     rows = _why_reverse(store, name, ver, project)
     best: dict[tuple, list[str]] = {}
     for r in rows:
@@ -138,6 +147,7 @@ def _why_reverse(store: Store, name: str, ver: str, project: str | None) -> list
     rows = store.run(
         f"""MATCH path = (v:Package)<-[:DEPENDS_ON*0..{MAX_DEPTH}]-(d:Package)<-[:DIRECT]-(pr:Project)
             WHERE v.name = $name AND ($ver = '' OR v.version = $ver) AND ($project IS NULL OR pr.name = $project)
+              AND all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name)
             RETURN pr.name AS project, v.id AS package, [n IN nodes(path) | coalesce(n.id, n.name)] AS rev""",
         {"name": name, "ver": ver, "project": project},
     )
@@ -146,7 +156,7 @@ def _why_reverse(store: Store, name: str, ver: str, project: str | None) -> list
 
 def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> dict:
     """Pre-change check: what does ``name[@version]`` expose, and who depends on it?"""
-    name, _, ver = package.partition("@")
+    name, ver = split_spec(package)
     pk = store.run(
         "MATCH (v:Package) WHERE v.name = $name AND ($ver = '' OR v.version = $ver) "
         "AND ($eco IS NULL OR v.ecosystem = $eco) "

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.request
 
 from .store import Store
@@ -36,7 +37,7 @@ def normalize(vuln: dict) -> list[dict]:
                         ranges.append(cur)
                     cur = {"introduced": ev["introduced"]}
                 else:
-                    cur.update({k: v for k, v in ev.items() if k in ("fixed", "last_affected")})
+                    cur.update({k: v for k, v in ev.items() if k in ("fixed", "last_affected", "limit")})
                     ranges.append(cur)
                     cur = {}
             if cur:
@@ -79,8 +80,12 @@ def _prio(i: str) -> int:
     return len(ID_PRIORITY)
 
 
+def _canon(eco: str, name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower() if eco == "PyPI" else name.lower()
+
+
 def load_records(store: Store, records: list[dict]) -> int:
-    """Upsert advisories then recompute AFFECTS edges. Returns number of AFFECTS edges."""
+    """Upsert advisories then recompute AFFECTS edges (one write session). Returns number of AFFECTS edges."""
     rows = [
         {
             "id": r["id"],
@@ -104,30 +109,34 @@ def load_records(store: Store, records: list[dict]) -> int:
                 "a.ecosystem = r.eco, a.package = r.pkg, a.ranges = r.ranges, a.versions = r.versions",
                 {"rows": rows[i : i + 200]},
             )
-    return link(store)
+        return link_db(db)
 
 
 def link(store: Store) -> int:
-    """(Re)compute (:Advisory)-[:AFFECTS {fixed}]->(:Package) from stored ranges."""
     with store.session(write=True) as db:
-        advs = list(db.execute("MATCH (a:Advisory) RETURN a.key AS id, a.ecosystem AS eco, a.package AS pkg, a.ranges AS ranges, a.versions AS versions"))
-        pkgs = list(db.execute("MATCH (p:Package) RETURN p.id AS id, p.ecosystem AS eco, p.name AS name, p.version AS version"))
-        db.execute("MATCH ()-[r:AFFECTS]->() DELETE r")
-        by_key: dict[tuple, list[dict]] = {}
-        for p in pkgs:
-            by_key.setdefault((p["eco"], p["name"].lower()), []).append(p)
-        edges = []
-        for a in advs:
-            for p in by_key.get((a["eco"], a["pkg"].lower()), []):
-                fixed = in_ranges(p["version"], json.loads(a["ranges"]), json.loads(a["versions"]))
-                if fixed is not None:
-                    edges.append({"a": a["id"], "p": p["id"], "fixed": fixed})
-        for i in range(0, len(edges), 300):
-            db.execute(
-                "UNWIND $e AS e MATCH (a:Advisory {key: e.a}), (p:Package {id: e.p}) "
-                "MERGE (a)-[r:AFFECTS]->(p) SET r.fixed = e.fixed",
-                {"e": edges[i : i + 300]},
-            )
+        return link_db(db)
+
+
+def link_db(db) -> int:
+    """(Re)compute (:Advisory)-[:AFFECTS {fixed}]->(:Package) from stored ranges."""
+    advs = list(db.execute("MATCH (a:Advisory) RETURN a.key AS id, a.ecosystem AS eco, a.package AS pkg, a.ranges AS ranges, a.versions AS versions"))
+    pkgs = list(db.execute("MATCH (p:Package) RETURN p.id AS id, p.ecosystem AS eco, p.name AS name, p.version AS version"))
+    db.execute("MATCH ()-[r:AFFECTS]->() DELETE r")
+    by_key: dict[tuple, list[dict]] = {}
+    for p in pkgs:
+        by_key.setdefault((p["eco"], _canon(p["eco"], p["name"])), []).append(p)
+    edges = []
+    for a in advs:
+        for p in by_key.get((a["eco"], _canon(a["eco"], a["pkg"])), []):
+            fixed = in_ranges(p["version"], json.loads(a["ranges"]), json.loads(a["versions"]))
+            if fixed is not None:
+                edges.append({"a": a["id"], "p": p["id"], "fixed": fixed})
+    for i in range(0, len(edges), 300):
+        db.execute(
+            "UNWIND $e AS e MATCH (a:Advisory {key: e.a}), (p:Package {id: e.p}) "
+            "MERGE (a)-[r:AFFECTS]->(p) SET r.fixed = e.fixed",
+            {"e": edges[i : i + 300]},
+        )
     return len(edges)
 
 
@@ -172,8 +181,8 @@ def fetch_osv(packages: list[tuple[str, str, str]]) -> list[dict]:
     records: list[dict] = []
     for vid in sorted(ids):
         records.extend(normalize(_get(f"{OSV}/vulns/{vid}")))
-    asked = {(e, n.lower()) for e, n, _ in packages}
-    return dedupe([r for r in records if (r["ecosystem"], r["package"].lower()) in asked])
+    asked = {(e, _canon(e, n)) for e, n, _ in packages}
+    return dedupe([r for r in records if (r["ecosystem"], _canon(r["ecosystem"], r["package"])) in asked])
 
 
 def sync_osv(store: Store, snapshot: str | None = None) -> tuple[int, int]:

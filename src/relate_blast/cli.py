@@ -74,7 +74,7 @@ def cmd_fix(a, store):
     done = 0
     for i, s in enumerate(plan["steps"][: a.limit], 1):
         done += s["clears"]
-        to = f" -> >= {s['upgrade_to']}" if s["upgrade_to"] else ""
+        to = f" -> >= {s['upgrade_to']}" if s["upgrade_to"] else (" -> (no fixed release for some advisories)" if s["role"] == "vulnerable package" else "")
         print(f"{i:>2}. {short(s['package'])}{to}  [{s['role']}]  clears {s['clears']} ({s['worst']}) in {', '.join(s['projects'])}  | cumulative {done}/{plan['exposed_items']}")
     if plan["steps"] and plan["steps"][0]["role"] != "vulnerable package":
         print("\nnote: transitive/direct parents clear the exposure only if their new release stops pulling the vulnerable version.")

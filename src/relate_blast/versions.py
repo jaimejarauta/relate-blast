@@ -9,24 +9,30 @@ from __future__ import annotations
 
 import re
 
-_REL = re.compile(r"^[vV=]?\s*(\d+(?:\.\d+)*)(.*)$")
+_REL = re.compile(r"^[vV=]?\s*(?:(\d+)!)?(\d+(?:\.\d+)*)(.*)$")
+
+
+def _tokens(rest: str):
+    """Pre-release tail -> comparable tokens: numbers compare numerically, below text."""
+    return tuple((0, int(t), "") if t.isdigit() else (1, 0, t.lower()) for t in re.findall(r"\d+|[A-Za-z]+", rest))
 
 
 def vkey(version: str):
     m = _REL.match(version.strip())
     if not m:
-        return ((0,), (0, version))
-    nums = [int(x) for x in m.group(1).split(".")]
+        return (0, (0,), (0, ()))
+    epoch = int(m.group(1) or 0)
+    nums = [int(x) for x in m.group(2).split(".")]
     while len(nums) > 1 and nums[-1] == 0:
         nums.pop()
-    rest = m.group(2).split("+", 1)[0].lstrip("-._ ")
+    rest = m.group(3).split("+", 1)[0].lstrip("-._ ")
     if not rest:
-        phase = (1, "")
+        phase = (1, ())
     elif rest.lower().startswith("post"):
-        phase = (2, rest.lower())
+        phase = (2, _tokens(rest))
     else:
-        phase = (0, rest.lower())
-    return (tuple(nums), phase)
+        phase = (0, _tokens(rest))
+    return (epoch, tuple(nums), phase)
 
 
 def cmp(a: str, b: str) -> int:
@@ -37,16 +43,18 @@ def cmp(a: str, b: str) -> int:
 def in_ranges(version: str, ranges: list[dict], versions: list[str] | None = None) -> str | None:
     """OSV-style range check.
 
-    ``ranges`` is a list of ``{"introduced": v, "fixed": v | "last_affected": v}``
-    dicts (one per interval). Returns ``""`` if affected and no fix is known,
-    the fixed version if affected, or ``None`` if not affected.
+    ``ranges`` is a list of intervals ``{"introduced": v, "fixed": v | "last_affected": v | "limit": v}``.
+    Returns ``""`` if affected and no fix is known, the fixed version of the matching
+    interval if affected, or ``None`` if not affected.
     """
     if versions and version in versions:
-        fixes = [r["fixed"] for r in ranges if r.get("fixed")]
-        return min(fixes, key=vkey) if fixes else ""
+        later = [r["fixed"] for r in ranges if r.get("fixed") and cmp(r["fixed"], version) > 0]
+        return min(later, key=vkey) if later else ""
     for r in ranges:
         intro = r.get("introduced", "0")
         if intro not in ("0", "") and cmp(version, intro) < 0:
+            continue
+        if r.get("limit") and cmp(version, r["limit"]) >= 0:
             continue
         if r.get("fixed"):
             if cmp(version, r["fixed"]) < 0:

@@ -23,6 +23,7 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
             db.execute(
                 "MATCH (p:Project {name: $n}) OPTIONAL MATCH (p)-[r:DIRECT]->() DELETE r", {"n": name}
             )
+            db.execute("MATCH ()-[r:DEPENDS_ON {project: $n}]->() DELETE r", {"n": name})
             db.execute(
                 "MERGE (p:Project {name: $n}) SET p.scanned_at = $t, p.lockfiles = []",
                 {"n": name, "t": int(time.time())},
@@ -44,8 +45,8 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
             for ch in _chunks([{"a": a, "b": b} for a, b in sorted(lk.edges)]):
                 db.execute(
                     "UNWIND $rows AS e MATCH (a:Package {id: e.a}), (b:Package {id: e.b}) "
-                    "MERGE (a)-[:DEPENDS_ON]->(b)",
-                    {"rows": ch},
+                    "MERGE (a)-[:DEPENDS_ON {project: $n}]->(b)",
+                    {"rows": ch, "n": lk.project},
                 )
             if lk.direct:
                 db.execute(
@@ -54,7 +55,7 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
                     {"n": lk.project, "rows": [{"id": i, "dev": dev} for i, dev in lk.direct.items()]},
                 )
         _prune(db)
-    n_aff = advisories.link(store)
+        n_aff = advisories.link_db(db)  # same write session: readers never see packages without their advisories
     return {
         "projects": sorted({lk.project for lk in locks}),
         "packages": sum(len(lk.packages) for lk in locks),
@@ -64,18 +65,19 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
 
 
 def _prune(db) -> None:
-    """Drop packages no project can reach any more (after a project was re-scanned)."""
-    rows = list(db.execute("MATCH (a:Package)-[:DEPENDS_ON]->(b:Package) RETURN a.id AS a, b.id AS b"))
-    kids: dict[str, list[str]] = {}
-    for r in rows:
-        kids.setdefault(r["a"], []).append(r["b"])
-    seen = {r["id"] for r in db.execute("MATCH (:Project)-[:DIRECT]->(p:Package) RETURN p.id AS id")}
-    todo = list(seen)
-    while todo:
-        for k in kids.get(todo.pop(), []):
-            if k not in seen:
-                seen.add(k)
-                todo.append(k)
+    """Drop packages no project can reach any more (edges are scoped per project)."""
+    kids: dict[tuple, list[str]] = {}
+    for r in db.execute("MATCH (a:Package)-[e:DEPENDS_ON]->(b:Package) RETURN a.id AS a, b.id AS b, e.project AS p"):
+        kids.setdefault((r["p"], r["a"]), []).append(r["b"])
+    seen: set[str] = set()
+    for r in db.execute("MATCH (pr:Project)-[:DIRECT]->(p:Package) RETURN pr.name AS p, p.id AS id"):
+        todo = [r["id"]]
+        seen.add(r["id"])
+        while todo:
+            for k in kids.get((r["p"], todo.pop()), []):
+                if k not in seen:
+                    seen.add(k)
+                    todo.append(k)
     dead = [r["id"] for r in db.execute("MATCH (p:Package) RETURN p.id AS id") if r["id"] not in seen]
     for ch in _chunks(dead):
         db.execute("UNWIND $ids AS i MATCH (p:Package {id: i}) DETACH DELETE p", {"ids": ch})

@@ -8,7 +8,7 @@ Record a terminal (large font, dark theme) plus one browser tab. Screen share is
 | 0:10-0:25 | `blast stats` then `ls -la data/blast.rl` | "Four real projects, three ecosystems, 314 packages, 152 advisories. All of it is this one 400 kilobyte Relate file. No server." |
 | 0:25-0:45 | `blast exposure --min-severity HIGH --limit 8` | "Here is what's exposed and through which chain. Lodash reaches webshop directly and again through mocha. That's a path query in Cypher, walked backwards from the advisory." |
 | 0:45-1:05 | `blast fix --limit 4` | "Which upgrades matter? A greedy set cover over the graph: a package only counts if it sits on every path. Four bumps clear seventy-three percent of everything across all projects." |
-| 1:05-1:20 | `blast diff ...webshop... ...webshop-next...` | "And before you merge: this upgrade resolves twelve advisories but introduces twenty-eight. Axios 1.6 is worse than what it replaced. The same command can gate CI." |
+| 1:05-1:20 | `blast diff ...webshop... ...webshop-next...` | "And before you merge: this batch upgrade resolves fifteen advisories but introduces twenty-eight. Axios 1.6 is the culprit. The same command can gate CI." |
 | 1:20-1:35 | Claude Code: ask "Before you bump qs, check its blast radius." The `check_blast_radius` tool call and answer. | "It also ships as an MCP server, so your coding agent checks the blast radius before it edits a lockfile. Read-only Cypher is enforced by Relate." |
 | 1:35-1:45 | `blast viz`, open HTML, click `lodash` to light up the paths. | "And an interactive view. Everything runs offline, no keys." |
 | 1:45-1:50 | README quickstart on screen. | "Clone, pip install, blast exposure. Thanks!" |

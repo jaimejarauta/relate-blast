@@ -205,7 +205,7 @@ def parse_requirements(path: str, project: str) -> Lock:
     lock = Lock(project, "PyPI", path)
     for line in open(path):
         line = line.split("#", 1)[0].strip()
-        m = re.match(r"^([A-Za-z0-9_.\-]+)(?:\[[^\]]*\])?\s*==\s*([A-Za-z0-9_.+\-]+)", line)
+        m = re.match(r"^([A-Za-z0-9_.\-]+)(?:\[[^\]]*\])?\s*==\s*([0-9][A-Za-z0-9_.+!\-]*)\s*(?:;.*)?$", line)
         if m:
             lock.direct[_add(lock, m.group(1), m.group(2))] = False
     return lock

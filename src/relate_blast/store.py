@@ -53,7 +53,7 @@ class Store:
         deadline = time.monotonic() + LOCK_WAIT_S
         while True:
             try:
-                db = relate.connect(self.path, read_only=not write and os.path.exists(self.path))
+                db = relate.connect(self.path, read_only=not write)
                 break
             except relate.OperationalError as e:
                 if "locked" not in str(e) or time.monotonic() > deadline:
@@ -65,6 +65,10 @@ class Store:
             yield db
         finally:
             db.close()
+
+    @property
+    def enforces_read_only(self) -> bool:
+        return self._mem is None
 
     def run(self, cypher: str, params: dict | None = None, write: bool = False) -> list[dict]:
         with self.session(write=write) as db:
