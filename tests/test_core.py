@@ -443,3 +443,50 @@ def test_npm_duplicate_copies_do_not_blame_wrong_parent(tmp_path):
     advisories.load_records(s, [{"id": "L", "aliases": [], "ecosystem": "npm", "package": "leaf", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0", "fixed": "2.0.0"}], "versions": []}])
     rows = analysis.exposure(s)
     assert rows and all("npm:a@1.0.0" in r["chain"] for r in rows)  # only a's copy reaches leaf 1.0.0, b resolves the clean 2.0.0
+
+
+def test_npm_peer_dependencies_are_edges(tmp_path):
+    lock = {"lockfileVersion": 3, "packages": {
+        "": {"dependencies": {"a": "1"}},
+        "node_modules/a": {"version": "1.0.0", "peerDependencies": {"p": "1"}},
+        "node_modules/p": {"version": "1.0.0"},
+    }}
+    d = tmp_path / "proj"
+    d.mkdir()
+    (d / "package-lock.json").write_text(json.dumps(lock))
+    s = Store(":memory:")
+    ingest.scan_paths(s, [str(d)])
+    assert {w["package"] for w in analysis.why(s, "p")} == {"npm:p@1.0.0"}
+
+
+def test_rescan_with_colliding_dir_does_not_duplicate(tmp_path):
+    import shutil
+
+    for d in ("a/api", "b/api"):
+        (tmp_path / d).mkdir(parents=True)
+        shutil.copy("examples/cli-tool/Cargo.lock", tmp_path / d / "Cargo.lock")
+    s = Store(":memory:")
+    ingest.scan_paths(s, [str(tmp_path / "a/api")])
+    ingest.scan_paths(s, [str(tmp_path / "a"), str(tmp_path / "b")])
+    names = {r["n"] for r in s.run("MATCH (p:Project) RETURN p.name AS n")}
+    assert len(names) == 2
+
+
+def test_why_accepts_disambiguated_copy_label(tmp_path):
+    lock = {"lockfileVersion": 3, "packages": {
+        "": {"dependencies": {"a": "1", "b": "1"}},
+        "node_modules/a": {"version": "1.0.0", "dependencies": {"s": "1"}},
+        "node_modules/a/node_modules/s": {"version": "1.0.0", "dependencies": {"l": "1"}},
+        "node_modules/a/node_modules/l": {"version": "1.0.0"},
+        "node_modules/b": {"version": "1.0.0", "dependencies": {"s": "1"}},
+        "node_modules/b/node_modules/s": {"version": "1.0.0", "dependencies": {"l": "1"}},
+        "node_modules/b/node_modules/l": {"version": "2.0.0"},
+    }}
+    d = tmp_path / "proj"
+    d.mkdir()
+    (d / "package-lock.json").write_text(json.dumps(lock))
+    s = Store(":memory:")
+    ingest.scan_paths(s, [str(d)])
+    ids = sorted({w["package"] for w in analysis.why(s, "s")})
+    assert len(ids) == 2
+    assert [w["package"] for w in analysis.why(s, ids[1].split(":", 1)[1])] == [ids[1]]

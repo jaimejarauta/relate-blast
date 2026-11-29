@@ -6,7 +6,7 @@
 
 ## Judge quickstart (30 seconds, no keys; offline after `pip install`)
 
-Needs Python 3.11+ only. The committed Relate store (`data/blast.rl`: 5 projects, 711 package versions, 226 advisory records of which 177 match a package version in the graph) is already built.
+Needs Python 3.11+ only. The committed Relate store (`data/blast.rl`: 5 projects, 765 package versions, 226 advisory records of which 177 match a package version in the graph) is already built.
 
 ```bash
 git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast
@@ -61,7 +61,7 @@ Built for the Relate by Neo4j Hackathon. No LLM, no API key, no server. Real loc
 
 ## Use case
 
-Intended user: a developer (or a coding agent acting for one) who owns several projects across ecosystems. A scanner tells you "lodash 4.17.15 is vulnerable". It does not tell you that the same node is reached by three of your projects, that `decode-uri-component` hides six hops below `webpack-dev-server`, that the batch upgrade you were about to merge (axios 0.21 to 1.6, express, jsonwebtoken, lodash) introduces nearly twice as many new advisories as it resolves, or that two bumps (`express`, `lodash`) would potentially cover 41 exposures across three repos. Those are graph questions: shared nodes, diamonds, variable-length paths.
+Intended user: a developer (or a coding agent acting for one) who owns several projects across ecosystems. A scanner tells you "lodash 4.17.15 is vulnerable". It does not tell you that the same node is reached by three of your projects, that `decode-uri-component` hides five hops below `webpack-dev-server`, that the batch upgrade you were about to merge (axios 0.21 to 1.6, express, jsonwebtoken, lodash) introduces nearly twice as many new advisories as it resolves, or that two bumps (`express`, `lodash`) would potentially cover 41 exposures across three repos. Those are graph questions: shared nodes, diamonds, variable-length paths.
 
 What connects to what:
 
@@ -72,7 +72,7 @@ What connects to what:
 ## How it uses Relate
 
 - **Mode: single file** (`data/blast.rl`, committed, 0.7 MB). Why: one store per workspace that you can copy, commit, diff in CI and hand to an agent; no server to run. Relate holds an exclusive lock while a store is open, so Blast opens it per call (about 4 ms) and retries briefly, which lets several agents and CLIs share the file safely (tested with 4 concurrent processes).
-- **What the graph models:** 5 projects, 711 package versions, 2046 project-scoped dependency edges, 226 advisory records, 177 advisory-to-package matches in the demo store.
+- **What the graph models:** 5 projects, 765 package versions, 2145 project-scoped dependency edges, 226 advisory records, 177 advisory-to-package matches in the demo store.
 - **Cypher features used (on Relate's Cypher 25 engine; none of them is Cypher 25 specific):** variable-length paths `[:DEPENDS_ON*0..64]` walked backwards from a selective advisory node, `nodes(path)`, parameterised `UNWIND ... MERGE` batch loads, range indexes, list comprehensions, `OPTIONAL MATCH` with `collect`.
 - **Python binding** (`pip install relate-db`), `read_only=True` opens for the MCP query tool (Relate itself rejects writes), single `.rl` store.
 - Inspect the store yourself: the exact exposure query is printed in the viewer, `blast query "MATCH ..."` runs raw Cypher, or open `data/blast.rl` with the `relate` CLI.

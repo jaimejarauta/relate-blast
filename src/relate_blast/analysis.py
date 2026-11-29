@@ -148,10 +148,8 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
                 reopen[pkg] = why_
     # A vulnerable package with no known-safe version cannot resolve its own exposures by upgrading:
     # those items are not coverable by it (they stay "uncovered" unless a parent drops the package).
-    for pkg, tgt in leaf_fix.items():
-        if tgt is None:
-            covers[pkg] -= {k for k in covers[pkg] if k[2] == pkg}
-    covers = {n: s for n, s in covers.items() if s}
+    # (a node with no safe target covers nothing at all: no actionable upgrade exists for it)
+    covers = {n: s for n, s in covers.items() if s and leaf_fix.get(n, "ok") is not None}
     direct_ids = {r["direct"] for r in rows}
     remaining = set(chains)
     steps = []
@@ -223,7 +221,9 @@ def why(store: Store, package: str, project: str | None = None) -> list[dict]:
 
 
 def _why_reverse(store: Store, name: str, ver: str, project: str | None) -> list[dict]:
-    rows = store.run(WHY_CYPHER, {"name": name, "ver": ver, "project": project})
+    rows = store.run(WHY_CYPHER, {"name": name, "ver": ver.split("#")[0], "project": project})
+    if "#" in ver:  # a disambiguated npm copy: name@1.0.0#1
+        rows = [r for r in rows if r["package"].endswith("@" + ver)]
     return [{"project": r["project"], "package": r["package"], "chain": list(reversed(r["rev"]))} for r in rows]
 
 
@@ -231,7 +231,9 @@ def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> di
     """Pre-change check: what does ``name[@version]`` expose, and who depends on it?"""
     name, ver = split_spec(package)
     with store.snapshot():
-        pk = store.run(CHECK_CYPHER, {"name": name, "ver": ver, "eco": ecosystem})
+        pk = store.run(CHECK_CYPHER, {"name": name, "ver": ver.split("#")[0], "eco": ecosystem})
+        if "#" in ver:
+            pk = [p for p in pk if p["id"].endswith("@" + ver)]
         index = advisory_index(store)
     results = []
     for p in pk:

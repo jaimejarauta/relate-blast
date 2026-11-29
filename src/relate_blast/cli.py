@@ -70,8 +70,8 @@ def cmd_exposure(a, store):
         print(f"... {len(rows) - a.limit} more (use --limit N, --min-severity HIGH or --project NAME)")
     by = {}
     for r in rows:
-        by[clean(r["project"])] = by.get(r["project"], 0) + 1
-    print("\n" + ", ".join(f"{p}: {n}" for p, n in sorted(by.items())) + f"  | {len(rows)} exposures")
+        by[r["project"]] = by.get(r["project"], 0) + 1
+    print("\n" + ", ".join(f"{clean(p)}: {n}" for p, n in sorted(by.items())) + f"  | {len(rows)} exposures")
 
 
 def cmd_fix(a, store):

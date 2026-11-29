@@ -24,7 +24,10 @@ def _disambiguate(db, locks: list[Lock]) -> None:
     A colliding name gets a short hash of its directory appended; explicit --name is never changed.
     """
     dirs_of = lambda lk: os.path.dirname(os.path.abspath(lk.lockfile))
-    stored = {r["n"]: set(r["d"] or []) for r in db.execute("MATCH (p:Project) RETURN p.name AS n, p.dirs AS d")}
+    stored = {}
+    for r in db.execute("MATCH (p:Project) RETURN p.name AS n, p.dirs AS d, p.lockfiles AS l"):
+        # projects from before `dirs` existed: fall back to their lockfile directories
+        stored[r["n"]] = set(r["d"] or [os.path.dirname(os.path.abspath(f)) for f in (r["l"] or [])]) or {"?"}
     by_name: dict[str, set[str]] = {}
     for lk in locks:
         if lk.auto_name:
@@ -33,7 +36,9 @@ def _disambiguate(db, locks: list[Lock]) -> None:
         if not lk.auto_name:
             continue
         d = dirs_of(lk)
-        clash = len(by_name[lk.project]) > 1 or (stored.get(lk.project) and d not in stored[lk.project])
+        if d in stored.get(lk.project, ()):
+            continue  # rescan of the directory that already owns this name
+        clash = len(by_name[lk.project]) > 1 or (lk.project in stored and d not in stored[lk.project])
         if clash:
             lk.project = f"{lk.project}-{hashlib.sha1(d.encode()).hexdigest()[:6]}"
 

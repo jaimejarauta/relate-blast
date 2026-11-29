@@ -223,7 +223,7 @@ D.focus.forEach((f,i)=>{const b=document.createElement('button');b.className='ch
   edges.forEach(x=>x.e.setAttribute('class','edge'+(ek.has(x.a+'>'+x.b)?' on':'')));Object.values(nodes).forEach(o=>o.gg.setAttribute('class','node'+(inn.has(o.n.id)?'':' dim')));
   dt.textContent=nodes[id].n.label;detail.innerHTML=`<p>${onp.length} path(s) through this node:</p><pre>`+onp.slice(0,8).map(p=>esc(p.join(' -> '))).join('\n')+'</pre>'}
 })();
-document.getElementById('plan').innerHTML=D.plan.map(s=>`<li><b>${esc(short(s.package))}</b> <span class="sev" style="background:${col(s.worst)}">${esc(s.worst)}</span><br>${esc(s.role)}${s.upgrade_to?', upgrade to '+esc(s.upgrade_to):''}: covers ${s.covers} exposure(s) in ${s.projects.map(esc).join(', ')}</li>`).join('')||'<li>No exposure found.</li>';
+document.getElementById('plan').innerHTML=D.plan.map(s=>`<li><b>${esc(short(s.package))}</b> <span class="sev" style="background:${col(s.worst)}">${esc(s.worst)}</span><br>${esc(s.role)}${s.upgrade_to?', upgrade to '+esc(s.upgrade_to):''}: covers ${s.covers} exposure(s) in ${s.projects.map(esc).join(', ')}</li>`).join('')||(D.uncovered?'<li>No safe upgrade known: '+D.uncovered+' exposure(s) are not covered by any step.</li>':'<li>No exposure found.</li>');
 if(D.focus.length)drawFocus(Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)));else g.innerHTML='<text x="20" y="40">No exposure found.</text>';
 if(H.get('tab')==='2')tab('2');
 </script></body></html>
@@ -276,11 +276,13 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
     for r in rows:
         adv.setdefault(r["package"], {})[r["advisory"]] = r["severity"]
     cols = _columns(rows, adv, max_nodes)
-    plan = analysis.fix_plan(store, project, min_severity)["steps"][:8]
+    full_plan = analysis.fix_plan(store, project, min_severity)
+    plan = full_plan["steps"][:8]
     index = analysis.advisory_index(store)
     data = {
         **{k: cols[k] for k in ("nodes", "edges", "paths")},
         "plan": plan,
+        "uncovered": full_plan["uncovered"],
         "focus": focus_data(rows, index),
         "nadv": {k: len(v) for k, v in adv.items()},
         "nsev": {k: max(v.values(), key=sev_rank) for k, v in adv.items()},

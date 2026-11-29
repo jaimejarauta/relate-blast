@@ -70,7 +70,7 @@ def parse_npm(path: str, project: str) -> Lock:
 
     def children(key: str) -> list[str]:
         meta = pk[key]
-        return [t for d in {**meta.get("dependencies", {}), **meta.get("optionalDependencies", {})} if (t := resolve_key(key, d))]
+        return [t for d in {**meta.get("dependencies", {}), **meta.get("optionalDependencies", {}), **meta.get("peerDependencies", {})} if (t := resolve_key(key, d))]
 
     # Copies of one name@version that resolve different subtrees must stay distinct nodes,
     # otherwise a parent would be blamed for a child it never resolved (partition refinement).
@@ -102,7 +102,7 @@ def parse_npm(path: str, project: str) -> Lock:
     for key, meta in pk.items():
         if key not in ids and key != "":
             continue
-        deps = {**meta.get("dependencies", {}), **meta.get("optionalDependencies", {})}
+        deps = {**meta.get("dependencies", {}), **meta.get("optionalDependencies", {}), **meta.get("peerDependencies", {})}
         devs = meta.get("devDependencies", {}) if key == "" else {}
         for d in list(deps) + list(devs):
             tgt = resolve(key, d)
