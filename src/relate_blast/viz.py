@@ -84,39 +84,38 @@ TEMPLATE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blast: dependency blast radius</title>
 <style>
-:root{--bg:#0b0f17;--bg2:#121826;--card:#141b2a;--line:#273148;--fg:#e8edf6;--mut:#8f9bb3;--proj:#5aa9ff;--neu:#7f8aa3;--hl:#b8a2ff;
---LOW:#4cc9f0;--MODERATE:#ffd166;--HIGH:#ff8c42;--CRITICAL:#ff2e63}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 700px at 38% 30%,#151d31,var(--bg));color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
-header{padding:14px 18px 6px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;justify-content:space-between}
-h1{margin:0;font-size:19px;letter-spacing:.01em}h1 b{color:var(--CRITICAL)}header p{margin:0;color:var(--mut);font-size:13px}
-.tabs{padding:0 18px;display:flex;gap:6px}.tabs button{background:none;border:1px solid var(--line);color:var(--mut);padding:5px 12px;border-radius:7px 7px 0 0;cursor:pointer;font:inherit}
-.tabs button.on{background:var(--card);color:var(--fg);border-bottom-color:var(--card)}
-main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px;padding:0 18px 18px}
+/* Terminal-grade security tool: flat ink background, hairline rules, severity is the only colour. */
+:root{--bg:#101317;--bg2:#171b20;--card:#14181d;--line:#2a3038;--fg:#e4e8ec;--mut:#8b95a1;--proj:#6fb1ff;--neu:#78828e;--hl:#f2f4f6;
+--LOW:#5fb7d4;--MODERATE:#d9b44a;--HIGH:#e08a45;--CRITICAL:#e5484d;
+--head:"Avenir Next Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;font-variant-numeric:tabular-nums}
+header{padding:12px 20px 8px;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--line)}
+h1{margin:0;font:600 22px/1 var(--head);letter-spacing:.02em}header p{margin:0;color:var(--mut);font-size:12px}
+.tabs{padding:0 20px;display:flex;gap:2px;border-bottom:1px solid var(--line)}.tabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);padding:8px 14px 8px;cursor:pointer;font:500 14px var(--head)}
+.tabs button.on{color:var(--fg);border-bottom-color:var(--fg)}
+:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0 24px;padding:14px 20px 24px}
 @media (max-width:900px){main{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:10px;overflow:auto}
-aside .card{border-radius:8px;margin-bottom:12px}
+.card{padding:0 0 4px;overflow:auto}
+aside .card{margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--line)}
 svg{width:100%;height:auto;display:block;margin:0 auto}#g{max-height:calc(100vh - 230px);min-height:480px}text{font-size:11px;fill:var(--fg);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}.chip{border:1px solid var(--line);background:var(--bg2);color:var(--fg);border-radius:999px;padding:3px 10px;cursor:pointer;font:12px system-ui}
-.chip i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}.chip.on{border-color:var(--hl);box-shadow:0 0 0 1px var(--hl) inset}
-.edge{fill:none;stroke:#3a4560;stroke-width:1.1;opacity:.55}.edge.on{stroke:var(--hl);stroke-width:2.6;opacity:1;stroke-dasharray:7 6;animation:flow 1s linear infinite}
-@keyframes flow{to{stroke-dashoffset:-13}}
-.node{cursor:pointer}.node.dim{opacity:.18}.node:hover circle,.node:hover rect{stroke:#fff;stroke-width:2}
-.wave{fill:none;stroke-width:2;opacity:0;transform-origin:center;transform-box:fill-box;animation:wave 3.4s ease-out infinite}
-@keyframes wave{0%{opacity:.7;transform:scale(.6)}100%{opacity:0;transform:scale(2.3)}}
-@media (prefers-reduced-motion:reduce){.wave,.edge.on{animation:none}}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 8px}.chip{border:1px solid var(--line);background:none;color:var(--fg);border-radius:2px;padding:2px 8px;cursor:pointer;font:12px var(--mono)}
+.chip i{display:inline-block;width:7px;height:7px;margin-right:6px}.chip.on{border-color:var(--fg);background:var(--bg2)}
+.edge{fill:none;stroke:#3a424c;stroke-width:1;opacity:.6}.edge.on{stroke:var(--hl);stroke-width:2;opacity:1}
+.node{cursor:pointer}.node.dim{opacity:.2}.node:hover circle,.node:hover rect{stroke:#fff;stroke-width:2}
 .ringlbl{font-size:10px;fill:var(--mut);stroke:none}
-code,pre{font:12px ui-monospace,Menlo,monospace}pre{white-space:pre-wrap;margin:0;color:var(--mut)}
-h2{font-size:12px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
-.sev{display:inline-block;padding:0 7px;border-radius:9px;font-size:11px;color:#0b0f17;font-weight:600}
-.legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 4px 0;color:var(--mut);font-size:12px;align-items:center}
-.scale{display:inline-flex;height:9px;width:130px;border-radius:5px;overflow:hidden;vertical-align:middle}.scale i{flex:1}
-ol{padding-left:18px;margin:0}li{margin:4px 0}
-.step{display:flex;gap:8px;align-items:flex-start;margin:0 0 2px}.step u{display:block;width:9px;height:9px;border-radius:50%;margin-top:5px;flex:none;text-decoration:none}
-.step.fix{margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg2)}
-.rail{border-left:2px solid var(--line);margin-left:4px;padding-left:12px}
+code,pre{font:12px var(--mono)}pre{white-space:pre-wrap;margin:0;color:var(--mut)}
+h2{font:600 15px/1.2 var(--head);margin:0 0 8px;letter-spacing:.01em}
+.sev{display:inline-block;padding:0 6px;border-radius:2px;font-size:11px;color:#101317;font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 0;color:var(--mut);font-size:12px;align-items:center}
+.scale{display:inline-flex;height:8px;width:110px;vertical-align:middle}.scale i{flex:1}
+ol{padding-left:18px;margin:0}li{margin:5px 0}
+.step{display:flex;gap:8px;align-items:flex-start;margin:0 0 2px}.step u{display:block;width:8px;height:8px;margin-top:5px;flex:none;text-decoration:none}
+.step.fix{margin-top:8px;padding:8px;border:1px solid var(--line);background:var(--bg2)}
+.rail{border-left:1px solid var(--line);margin-left:4px;padding-left:12px}
 .hidden{display:none}
 </style></head><body>
-<header><h1><b>Blast</b> radius</h1><p>__SUBTITLE__</p></header>
+<header><h1>Blast radius</h1><p>__SUBTITLE__</p></header>
 <div class="tabs"><button id="t1" class="on">Blast radius</button><button id="t2">All chains</button></div>
 <main><div class="card"><div id="v1"><div class="chips" id="chips"></div><svg id="g" role="img" aria-label="Blast radius graph: vulnerable package at the centre, dependent chains fanning out to projects"></svg></div>
 <div id="v2" class="hidden"><svg id="g2" role="img" aria-label="All exposure chains"></svg></div>
@@ -124,7 +123,7 @@ ol{padding-left:18px;margin:0}li{margin:4px 0}
 <span><span style="color:var(--proj)">&#9632;</span> project</span><span><span style="color:var(--neu)">&#9679;</span> package on a chain</span><span>node size = advisories</span><span>click a node: chain and upgrade path</span></div></div>
 <aside><div class="card"><h2 id="dt">Upgrade path</h2><div id="detail">Click a project or a package on the graph.</div></div>
 <div class="card"><h2>Fix plan (greedy cover)</h2><ol id="plan"></ol></div>
-<div class="card"><h2>Cypher behind this view (runs in Relate)</h2><pre>__CYPHER__</pre></div></aside></main>
+<div class="card"><h2>Cypher behind this view</h2><pre>__CYPHER__</pre></div></aside></main>
 <script>
 const D=__DATA__,NS='http://www.w3.org/2000/svg',SEV=['LOW','MODERATE','HIGH','CRITICAL'];
 const col=s=>s==='CRITICAL'?'var(--CRITICAL)':s==='HIGH'?'var(--HIGH)':(s==='MODERATE'||s==='MEDIUM')?'var(--MODERATE)':s==='LOW'?'var(--LOW)':'var(--neu)';
@@ -162,13 +161,9 @@ function drawFocus(i){
   cur=D.focus[i];sel=null;g.innerHTML='';g.setAttribute('viewBox',`0 0 ${VB} ${VB}`);
   document.querySelectorAll('.chip').forEach((c,j)=>c.classList.toggle('on',j===i));
   const f=cur,L=layout(f),P=L.pos,wc=col(f.worst);
-  const defs=el('defs',{},g),rg=el('radialGradient',{id:'core'},defs);
-  el('stop',{offset:'0','stop-color':wc,'stop-opacity':.55},rg);el('stop',{offset:'1','stop-color':wc,'stop-opacity':0},rg);
-  el('circle',{cx:C,cy:C,r:130,fill:'url(#core)'},g);
   for(let r=1;r<=L.k;r++){el('circle',{cx:C,cy:C,r:L.R[r],fill:'none',stroke:'#222c43','stroke-dasharray':'2 5'},g);
     const t=el('text',{x:C+4,y:C-L.R[r]-3,class:'ringlbl'},g);t.textContent=r+(r===1?' hop':' hops')}
   el('circle',{cx:C,cy:C,r:L.Rp,fill:'none',stroke:'#222c43'},g);
-  [0,1.1,2.2].forEach(d=>{const w=el('circle',{cx:C,cy:C,r:30,class:'wave',stroke:wc,style:`animation-delay:${d}s`},g)});
   const eg=el('g',{},g),edges=f.edges.map(([a,b])=>{ // a depends on b: draw from b (inner) to a (outer) so the blast flows outward
     const[x1,y1]=P[b],[x2,y2]=P[a],mx=(x1+x2)/2+(C-(x1+x2)/2)*.12,my=(y1+y2)/2+(C-(y1+y2)/2)*.12;
     return{a,b,e:el('path',{class:'edge',d:`M${x1},${y1} Q${mx},${my} ${x2},${y2}`},eg)}});

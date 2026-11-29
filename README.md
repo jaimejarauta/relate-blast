@@ -1,10 +1,12 @@
-# Blast: the dependency blast-radius graph
+# Blast
 
-> Your lockfiles are a graph. Blast loads them into [Relate](https://relatedb.ai) (Neo4j's embedded graph database), joins them with public advisories, and answers the questions a flat scanner cannot: *through which chain am I exposed, which few upgrades would cover the most exposure across all my projects, and does this change make things worse?* A CLI, an interactive HTML blast-radius view and an MCP server let you, and your coding agent, ask before touching a dependency.
+Blast loads the lockfiles of all your projects into one [Relate](https://relatedb.ai) graph (Neo4j's embedded graph database), joins them with public OSV advisories, and answers three questions per vulnerable package: through which chain are we exposed, which few upgrades cover the most exposure across projects, and does a proposed lockfile change make things worse. It ships as a CLI, a self-contained HTML viewer and a read-only MCP server so a coding agent can ask before it edits a lockfile.
+
+Viewer design: a flat, dark terminal-style page. Severity is the only colour; everything else is grey on ink.
 
 ![Blast radius view: vulnerable package in the centre, dependent chains fanning out to the project](docs/shots/02-upgrade-path.png)
 
-## Judge quickstart (30 seconds, no keys; offline after `pip install`)
+## Quickstart (about 30 seconds, no keys, offline after `pip install`)
 
 Needs Python 3.11+ only. The committed Relate store (`data/blast.rl`: 5 projects, 765 package versions, 226 advisory records of which 177 match a package version in the graph) is already built.
 
@@ -13,7 +15,7 @@ git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast
 python3 -m venv .venv && . .venv/bin/activate && pip install -e .
 blast shared                           # 1. two repos, one vulnerable node: webshop and admin-portal share 12 vulnerable versions
 blast fix --limit 4                    # 2. greedy upgrade plan; steps 3 and 4 (express, lodash) each cover several projects at once
-blast why decode-uri-component         # 3. the 6-hop chain a scanner reports as one line
+blast why decode-uri-component         # 3. the five-hop chain a scanner reports as one line
 blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # 4. what-if
 blast viz -o blast.html && open blast.html     # 5. the interactive blast-radius graph (use xdg-open on Linux)
 blast cypher                           # every Cypher query Blast runs in Relate
@@ -21,9 +23,9 @@ blast cypher                           # every Cypher query Blast runs in Relate
 
 In the viewer: pick a vulnerable package in the chips (top), click a project to light up its chain and get the upgrade path. `docs/blast-demo.html` is a prebuilt copy, open it directly. Rebuild the store from the bundled lockfiles and advisory snapshot any time with `rm data/blast.rl && blast demo`.
 
-## What Blast does that a scanner cannot
+## How it differs from a scanner
 
-`npm audit`, `pip-audit` and Dependabot are good at detection: they tell you a version is vulnerable, per project or per repo. Blast does not try to out-detect them (it uses the same public OSV/GHSA data). It keeps the whole dependency graph of **all** your projects in one Relate store, so the follow-up questions become graph queries.
+`npm audit`, `pip-audit` and Dependabot detect vulnerable versions per project. Blast does not try to detect better: it reads the same OSV/GHSA data. What it adds is one store holding the dependency graph of every project, so the follow-up questions become graph queries.
 
 | Question | Typical scanner | Blast (Relate graph query) |
 |---|---|---|
@@ -57,7 +59,7 @@ RETURN v.id AS package, collect(DISTINCT pr.name) AS projects, collect(DISTINCT 
 
 Path explanation (`blast why`) is the same walk from a package instead of an advisory; `blast check` adds `OPTIONAL MATCH (a:Advisory)-[x:AFFECTS]->(v)` with `collect(...)` and a `count(DISTINCT u)` over `[:DEPENDS_ON*1..64]`. The what-if `blast diff OLD NEW` parses two lockfiles into a throw-away `:memory:` Relate graph and runs the exposure query on it, so the answer is the same graph reasoning, applied to a change that has not happened yet. The upgrade plan is a greedy set cover (a heuristic, not an optimal or minimal one) run over the rows of the exposure query: a node covers an exposure only if it lies on every returned path. The target version (an exact advisory-reported release, not a range) is then re-checked against every advisory for that package, so a version another advisory in the loaded feed reopens is skipped (or flagged when no known version is safe). It checks the named version only, not every later release.
 
-Built for the Relate by Neo4j Hackathon. No LLM, no API key, no server. Real lockfiles (npm, uv, Cargo) and real OSV advisories are bundled so everything works offline.
+Built for the Relate by Neo4j hackathon. No LLM, no API key, no server. The demo uses real lockfiles (npm, uv, Cargo) and a bundled OSV snapshot, so it runs offline.
 
 ## Use case
 

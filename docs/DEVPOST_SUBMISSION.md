@@ -1,8 +1,8 @@
 # Devpost submission fields (copy/paste)
 
-**Project title:** Blast: the dependency blast-radius graph
+**Project title:** Blast
 
-**Tagline (short):** Your lockfiles are a graph. See the chains you are exposed through across all your repos, get a greedy upgrade plan that shows which few bumps would cover the most exposure, and let your coding agent check before it changes a dependency.
+**Tagline (short):** Every lockfile you own in one graph: see the chains you are exposed through, which few upgrades cover the most, and what a change would break.
 
 **Challenge / category:** none (open-ended; "Context, connected")
 
