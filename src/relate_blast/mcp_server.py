@@ -1,0 +1,98 @@
+"""MCP server (stdio): lets a coding agent ask about blast radius before touching dependencies."""
+
+from __future__ import annotations
+
+from mcp.server.fastmcp import FastMCP
+
+from . import analysis, ingest
+from .store import DEFAULT_DB, Store
+
+ROW_LIMIT = 50
+
+
+def _cap(rows: list, limit: int = ROW_LIMIT) -> dict:
+    return {"rows": rows[:limit], "total": len(rows), "truncated": len(rows) > limit,
+            **({"hint": f"showing {limit} of {len(rows)}; narrow with project= or min_severity="} if len(rows) > limit else {})}
+
+
+def _plain(v):
+    """Make engine values (nodes, relationships, paths) JSON-friendly."""
+    if hasattr(v, "to_dict"):
+        return v.to_dict()
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _plain(x) for k, x in v.items()}
+    return v
+
+
+def make_server(db_path: str = DEFAULT_DB) -> FastMCP:
+    store = Store(db_path)
+    mcp = FastMCP("relate-blast")
+
+    @mcp.tool()
+    def list_projects() -> dict:
+        """List scanned projects with package counts and how many advisories reach them."""
+        rows = store.run(
+            "MATCH (p:Project) OPTIONAL MATCH (p)-[:DIRECT]->(d:Package) "
+            "RETURN p.name AS project, p.lockfiles AS lockfiles, count(d) AS direct_dependencies ORDER BY project"
+        )
+        exp = analysis.summarize(analysis.exposure(store))
+        for r in rows:
+            r["exposures"] = sum(1 for e in exp if e["project"] == r["project"])
+        return {"projects": rows, "graph": store.counts()}
+
+    @mcp.tool()
+    def exposure_report(project: str | None = None, min_severity: str | None = None) -> dict:
+        """Known vulnerabilities reachable from a project (or all), each with its dependency chain.
+
+        min_severity: LOW | MODERATE | HIGH | CRITICAL. Parallel paths are collapsed (paths = count).
+        """
+        rows = analysis.summarize(analysis.exposure(store, project, min_severity))
+        slim = [
+            {k: r[k] for k in ("project", "severity", "advisory", "package", "fixed", "paths", "summary")}
+            | {"shortest_chain": min(r["chains"], key=len)}
+            for r in rows
+        ]
+        return _cap(slim)
+
+    @mcp.tool()
+    def fix_plan(project: str | None = None, min_severity: str | None = None) -> dict:
+        """Smallest-first list of upgrades that clear the most exposure (greedy set cover over the graph)."""
+        return analysis.fix_plan(store, project, min_severity)
+
+    @mcp.tool()
+    def check_blast_radius(package: str, ecosystem: str | None = None) -> dict:
+        """Before editing a dependency: advisories on `name` or `name@version`, who depends on it, and the version to move to.
+
+        ecosystem: npm | PyPI | crates.io (optional).
+        """
+        return analysis.blast_radius(store, package, ecosystem)
+
+    @mcp.tool()
+    def why_package(package: str, project: str | None = None) -> dict:
+        """Shortest dependency chain(s) explaining why `name` or `name@version` is in a project."""
+        return _cap(analysis.why(store, package, project))
+
+    @mcp.tool()
+    def scan_lockfile(path: str, project: str | None = None) -> dict:
+        """Add or refresh a project from a lockfile or directory (package-lock.json, uv.lock, poetry.lock, Cargo.lock, requirements.txt)."""
+        return ingest.scan_paths(store, [path], project)
+
+    @mcp.tool()
+    def run_cypher(query: str, limit: int = 25) -> dict:
+        """Read-only Cypher against the graph. Schema: (Project)-[:DIRECT]->(Package)-[:DEPENDS_ON]->(Package)<-[:AFFECTS {fixed}]-(Advisory)."""
+        limit = max(1, min(limit, 200))
+        try:
+            with store.session(write=False) as db:
+                res = db.execute(query)
+                rows = [_plain(dict(r)) for r in res][: limit + 1]
+        except Exception as e:  # engine errors explain themselves; hand them to the agent
+            return {"error": str(e), "schema": "(Project {name})-[:DIRECT]->(Package {id,name,version,ecosystem})-[:DEPENDS_ON]->(Package)<-[:AFFECTS {fixed}]-(Advisory {id,severity,summary})"}
+        return _cap(rows, limit)
+
+    return mcp
+
+
+def serve(db_path: str = DEFAULT_DB) -> None:
+    make_server(db_path).run()

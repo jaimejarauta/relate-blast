@@ -1,0 +1,49 @@
+# Devpost submission fields (copy/paste)
+
+**Project title:** Blast: the dependency blast-radius graph
+
+**Tagline (short):** Your lockfiles are a graph. Find the chains you are exposed through, the smallest set of upgrades that clears them, and let your coding agent check before it changes a dependency.
+
+**Challenge / category:** none (open-ended; "Context, connected")
+
+**Built with (tags):** relate, neo4j, cypher, python, mcp, rust (via Relate's engine), osv, claude-code
+
+**Try it out links:** GitHub repo (public, topic `relate`): https://github.com/<your-user>/relate-blast . Demo video: <YouTube/Vimeo URL>.
+
+## Project description (paste)
+
+### Inspiration
+Vulnerability scanners print flat lists. But dependency risk is a graph problem: the same package sits behind several of your direct dependencies, across several projects, and an upgrade can fix one chain while opening another. Relate, an embedded graph database that lives inside the app, is the right tool to ask those questions locally, with no server and no signup.
+
+### What it does
+Blast parses real lockfiles (npm, uv, poetry, Cargo, pinned requirements) into a Relate graph, `(Project)-[:DIRECT]->(Package)-[:DEPENDS_ON]->(Package)<-[:AFFECTS]-(Advisory)`, and joins them with public OSV advisories. It answers:
+- **exposure**: which advisory reaches which project, through which chain (variable-length Cypher paths walked backwards from the advisory);
+- **fix**: a greedy set cover for the fewest upgrades that clear the most exposure, counting a package only if it sits on every path to the vulnerable version;
+- **diff**: exposure introduced and resolved between two lockfiles (our demo: bumping axios resolves 12 and introduces 28), with a CI exit code;
+- **check / why**: the pre-change blast radius of a package and why it is in a project;
+- **viz**: a self-contained interactive HTML graph;
+- **MCP server**: seven tools so Claude Code, Codex or Gemini CLI check blast radius before editing dependencies, with read-only Cypher enforced by Relate's read-only open.
+
+### How we built it with Relate
+Single-file mode (`data/blast.rl`, committed and inspectable). Relate holds an exclusive lock per open store, so Blast opens the file per call (about 4 ms) with a short retry; several agent processes share one graph safely (tested with 4 concurrent writers). Cypher 25 features: variable-length paths, `nodes(path)`, `UNWIND ... MERGE` batch loads, range indexes, `OPTIONAL MATCH` with `collect`. Python binding `relate-db`, MCP Python SDK. No LLM and no API key are needed, so judges can run everything offline.
+
+### Challenges
+Relate's single-process model (solved with open-per-call locking); resolving npm's nested `node_modules` and uv's multi-version packages into correct dependency edges; making the fix plan honest (a node covers an exposure only if it is on every path).
+
+### Accomplishments
+Real lockfiles generated with npm/uv/cargo, a real OSV snapshot, 14 passing tests, a rebuild-from-scratch command that reproduces the committed store, and an agent-ready MCP surface.
+
+### What we learned
+An embedded graph removes the usual friction: the whole analysis is one file that can be committed, diffed in CI and handed to an agent.
+
+### What's next
+npm workspaces and peer deps, reachability-aware matching, SBOM (CycloneDX) import, a GitHub Action around `blast diff --fail-on-new`.
+
+## Relate capabilities / third-party / AI tools statement (required)
+- Relate capabilities: embedded Python binding (`relate-db` 1.4.0), single-file store, Cypher 25 (variable-length paths, UNWIND/MERGE, indexes), read-only open. Relate's own MCP server is not used; Blast ships its own domain-specific MCP server on top.
+- Third party: `mcp` Python SDK (MIT), OSV.dev advisory data (GHSA CC-BY-4.0, RUSTSEC CC0), npm/uv/cargo used only to generate the example lockfiles.
+- AI tools: Claude Code (Claude) wrote most of the code and docs under the owner's direction; Gemini was consulted to compare ideas. No LLM is used at runtime. No API keys are needed or committed.
+- Project started 2026-11-29 (inside the contest period). No pre-existing code reused.
+
+## Screenshots to upload
+`docs/viewer.png`, terminal capture of `blast fix`, and the MCP `check_blast_radius` call in Claude Code.

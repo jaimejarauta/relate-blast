@@ -1,0 +1,145 @@
+import json
+
+from relate_blast import advisories, analysis, ingest, versions
+from relate_blast.parsers import parse_lockfile
+from relate_blast.store import Store
+
+
+def test_version_order():
+    assert versions.cmp("1.10.0", "1.9.9") == 1
+    assert versions.cmp("1.0.0-rc.1", "1.0.0") == -1
+    assert versions.cmp("2.0rc1", "2.0") == -1
+    assert versions.cmp("1.0.post1", "1.0") == 1
+    assert versions.cmp("1.0", "1.0.0") == 0
+
+
+def test_ranges():
+    r = [{"introduced": "0", "fixed": "4.17.21"}]
+    assert versions.in_ranges("4.17.15", r) == "4.17.21"
+    assert versions.in_ranges("4.17.21", r) is None
+    r2 = [{"introduced": "2.0.0", "last_affected": "2.5.0"}]
+    assert versions.in_ranges("1.9.0", r2) is None
+    assert versions.in_ranges("2.5.0", r2) == ""
+    assert versions.in_ranges("2.6.0", r2) is None
+    assert versions.in_ranges("9.9", [], ["9.9"]) == ""
+
+
+def test_parsers_on_real_lockfiles(demo_store):
+    npm = parse_lockfile("examples/webshop/package-lock.json")
+    assert "npm:express@4.17.1" in npm.direct and npm.direct["npm:mocha@8.0.1"] is True
+    assert ("npm:express@4.17.1", "npm:qs@6.7.0") in npm.edges
+    uv = parse_lockfile("examples/ml-api/uv.lock")
+    assert "PyPI:requests@2.25.1" in uv.direct and ("PyPI:requests@2.25.1", "PyPI:urllib3@1.26.20") in uv.edges
+    cargo = parse_lockfile("examples/cli-tool/Cargo.lock")
+    assert set(cargo.direct) == {"crates.io:chrono@0.4.19", "crates.io:regex@1.5.4", "crates.io:smallvec@1.6.0"}
+
+
+def test_requirements_and_poetry(tmp_path):
+    (tmp_path / "requirements.txt").write_text("# c\nflask==2.0.1\nrequests[socks]==2.0 ; python_version>'3'\nunpinned>=1\n")
+    lk = parse_lockfile(str(tmp_path / "requirements.txt"), "r")
+    assert set(lk.direct) == {"PyPI:flask@2.0.1", "PyPI:requests@2.0"}
+    (tmp_path / "poetry.lock").write_text(
+        '[[package]]\nname = "app-dep"\nversion = "1.0"\n[package.dependencies]\nleaf = ">=1"\n'
+        '[[package]]\nname = "leaf"\nversion = "2.0"\n'
+    )
+    pl = parse_lockfile(str(tmp_path / "poetry.lock"), "p")
+    assert pl.direct == {"PyPI:app-dep@1.0": False} and ("PyPI:app-dep@1.0", "PyPI:leaf@2.0") in pl.edges
+
+
+def test_exposure_chains_and_diamond(tiny):
+    rows = analysis.exposure(tiny)
+    assert {r["project"] for r in rows} == {"app"}
+    chains = sorted(" > ".join(x.split(":")[1] for x in r["chain"]) for r in rows)
+    assert chains == ["a@1.0.0 > b@1.0.0 > c@1.1.0", "d@2.0.0 > c@1.1.0"]
+    assert analysis.summarize(rows)[0]["paths"] == 2
+
+
+def test_fix_plan_requires_covering_every_path(tiny):
+    plan = analysis.fix_plan(tiny)
+    first = plan["steps"][0]
+    # c sits on both paths, a only on one: only c clears the exposure
+    assert first["package"].endswith("c@1.1.0") and first["upgrade_to"] == "1.2.0"
+    assert plan["uncovered"] == 0 and len(plan["steps"]) == 1
+
+
+def test_check_and_why(tiny):
+    r = analysis.blast_radius(tiny, "c")["results"][0]
+    assert r["verdict"] == "EXPOSED" and r["fix_to"] == "1.2.0" and r["projects_affected"] == ["app"]
+    assert r["transitive_dependents"] == 3
+    assert analysis.blast_radius(tiny, "e")["results"][0]["verdict"] == "clean in feed"
+    assert not analysis.blast_radius(tiny, "nope")["found"]
+    w = analysis.why(tiny, "c")
+    assert len(w[0]["chain"]) == 3  # shortest: app > d > c
+
+
+def test_rescan_replaces_and_prunes(tiny):
+    from relate_blast.parsers import Lock
+    lk = Lock("app", "npm", "x/package-lock.json")
+    lk.packages["npm:c@1.3.0"] = ("c", "1.3.0")
+    lk.direct = {"npm:c@1.3.0": False}
+    ingest.ingest(tiny, [lk])
+    assert analysis.exposure(tiny) == []  # 1.3.0 is fixed
+    ids = {r["id"] for r in tiny.run("MATCH (p:Package) RETURN p.id AS id")}
+    assert ids == {"npm:c@1.3.0", "npm:e@1.0.0"}  # old a/b/c/d pruned
+
+
+def test_osv_normalize_and_dedupe():
+    vuln = {"id": "GHSA-x", "aliases": ["CVE-1"], "summary": "s", "database_specific": {"severity": "HIGH"},
+            "affected": [{"package": {"ecosystem": "npm", "name": "p"},
+                          "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.0.1"}, {"introduced": "2.0.0"}, {"fixed": "2.0.3"}]}]}]}
+    twin = {**vuln, "id": "CVE-1", "aliases": ["GHSA-x"]}
+    recs = advisories.dedupe(advisories.normalize(twin) + advisories.normalize(vuln))
+    assert len(recs) == 1 and recs[0]["id"] == "GHSA-x" and "CVE-1" in recs[0]["aliases"]
+    assert recs[0]["ranges"] == [{"introduced": "0", "fixed": "1.0.1"}, {"introduced": "2.0.0", "fixed": "2.0.3"}]
+
+
+def test_snapshot_matches_real_known_cases(demo_store):
+    rows = {(r["package"], r["advisory"]) for r in analysis.exposure(demo_store)}
+    pk = {p for p, _ in rows}
+    # lodash 4.17.15 is the textbook vulnerable version: reached directly and through mocha
+    assert "npm:lodash@4.17.15" in pk and "PyPI:requests@2.25.1" in pk
+    assert any("lodash" in " ".join(r["chain"]) and r["depth"] == 2 for r in analysis.exposure(demo_store, "webshop"))
+
+
+def test_committed_store_matches_rebuild(demo_store):
+    committed = Store("data/blast.rl").counts()
+    assert committed == demo_store.counts()
+
+
+def test_query_tool_is_read_only(tmp_path):
+    s = Store(str(tmp_path / "t.rl"))
+    ingest.scan_paths(s, ["examples/cli-tool"])
+    from relate_blast.mcp_server import make_server
+    import asyncio
+    srv = make_server(str(tmp_path / "t.rl"))
+    out = asyncio.run(srv.call_tool("run_cypher", {"query": "MATCH (n:Package) DETACH DELETE n"}))
+    assert "error" in json.dumps(out, default=str).lower()
+    assert s.counts()["Package"] == 15
+
+
+def test_two_processes_share_one_store(tmp_path):
+    """Several agents/CLIs append to the same .rl file: open-per-call + lock retry."""
+    import subprocess, sys
+    db = str(tmp_path / "shared.rl")
+    Store(db)
+    procs = [
+        subprocess.Popen([sys.executable, "-m", "relate_blast.cli", "--db", db, "scan", f"examples/{n}", "--name", f"p-{n}"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        for n in ("webshop", "webshop-next", "ml-api", "cli-tool")
+    ]
+    for p in procs:
+        out, err = p.communicate(timeout=60)
+        assert p.returncode == 0, err.decode()
+    names = {r["n"] for r in Store(db).run("MATCH (p:Project) RETURN p.name AS n")}
+    assert names == {"p-webshop", "p-webshop-next", "p-ml-api", "p-cli-tool"}
+
+
+def test_cypher_tool_returns_plain_rows(tmp_path):
+    import asyncio
+    from relate_blast.mcp_server import make_server
+    s = Store(str(tmp_path / "t.rl"))
+    ingest.scan_paths(s, ["examples/cli-tool"])
+    srv = make_server(str(tmp_path / "t.rl"))
+    out = asyncio.run(srv.call_tool("run_cypher", {"query": "MATCH (n:Package {name:'regex'}) RETURN n"}))
+    text = json.dumps(out, default=str)
+    assert "regex" in text and "Node(" not in text

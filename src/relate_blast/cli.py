@@ -1,0 +1,219 @@
+"""blast: command line front-end."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+from . import __version__, advisories, analysis, ingest, viz
+from .parsers import parse_lockfile
+from .store import DEFAULT_DB, Store
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SNAPSHOT = os.path.join(ROOT, "data", "osv-snapshot.json")
+EXAMPLES = os.path.join(ROOT, "examples")
+COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+SEV_COLOR = {"CRITICAL": "1;31", "HIGH": "31", "MODERATE": "33", "MEDIUM": "33", "LOW": "36"}
+
+
+def c(text: str, code: str) -> str:
+    return f"\033[{code}m{text}\033[0m" if COLOR else text
+
+
+def sev(s: str) -> str:
+    return c(f"{s:<8}", SEV_COLOR.get(s, "2"))
+
+
+def short(pid: str) -> str:
+    return pid.split(":", 1)[-1]
+
+
+def cmd_scan(a, store):
+    r = ingest.scan_paths(store, a.paths, a.name)
+    print(f"scanned {', '.join(r['projects'])}: {r['packages']} packages, {r['edges']} dependency edges, {r['affects']} advisory matches")
+
+
+def cmd_advisories(a, store):
+    if a.action == "load":
+        n = advisories.load_file(store, a.file or SNAPSHOT)
+        print(f"loaded advisories; {n} package matches")
+    else:
+        recs, n = advisories.sync_osv(store, a.snapshot)
+        print(f"fetched {recs} advisories from osv.dev; {n} package matches" + (f"; snapshot -> {a.snapshot}" if a.snapshot else ""))
+
+
+def cmd_exposure(a, store):
+    rows = analysis.summarize(analysis.exposure(store, a.project, a.min_severity))
+    if a.json:
+        print(json.dumps(rows, indent=1))
+        return
+    if not rows:
+        print("no known exposure")
+        return
+    for r in rows[: a.limit]:
+        fix = f"fix >= {r['fixed']}" if r["fixed"] else "no fix released"
+        via = " > ".join(short(x) for x in min(r["chains"], key=len))
+        extra = f" (+{r['paths'] - 1} more path{'s' if r['paths'] > 2 else ''})" if r["paths"] > 1 else ""
+        print(f"{sev(r['severity'])} {r['project']:<10} {r['advisory']:<22} {via}{extra}  [{fix}]")
+    if len(rows) > a.limit:
+        print(f"... {len(rows) - a.limit} more (use --limit N, --min-severity HIGH or --project NAME)")
+    by = {}
+    for r in rows:
+        by[r["project"]] = by.get(r["project"], 0) + 1
+    print("\n" + ", ".join(f"{p}: {n}" for p, n in sorted(by.items())) + f"  | {len(rows)} exposures")
+
+
+def cmd_fix(a, store):
+    plan = analysis.fix_plan(store, a.project, a.min_severity)
+    if a.json:
+        print(json.dumps(plan, indent=1))
+        return
+    print(f"{plan['exposed_items']} exposures over {plan['paths']} dependency paths. Greedy plan:\n")
+    done = 0
+    for i, s in enumerate(plan["steps"][: a.limit], 1):
+        done += s["clears"]
+        to = f" -> >= {s['upgrade_to']}" if s["upgrade_to"] else ""
+        print(f"{i:>2}. {short(s['package'])}{to}  [{s['role']}]  clears {s['clears']} ({s['worst']}) in {', '.join(s['projects'])}  | cumulative {done}/{plan['exposed_items']}")
+    if plan["steps"] and plan["steps"][0]["role"] != "vulnerable package":
+        print("\nnote: transitive/direct parents clear the exposure only if their new release stops pulling the vulnerable version.")
+
+
+def cmd_why(a, store):
+    rows = analysis.why(store, a.package, a.project)
+    if not rows:
+        print(f"{a.package}: not in the graph")
+    for r in rows:
+        print(f"{r['project']}: " + " -> ".join(short(x) if i else x for i, x in enumerate(r["chain"])))
+
+
+def cmd_check(a, store):
+    r = analysis.blast_radius(store, a.package, a.ecosystem)
+    if a.json:
+        print(json.dumps(r, indent=1))
+        return
+    if not r["found"]:
+        print(f"{a.package}: not in the graph (scan a project that uses it first)")
+        return
+    for p in r["results"]:
+        print(f"{p['package']}  {p['verdict']}  | {p['transitive_dependents']} transitive dependents in {', '.join(p['projects_affected']) or '-'}")
+        for adv in p["advisories"][:8]:
+            print(f"   {sev(adv['severity'])} {adv['id']}  {adv['summary'][:70]}  [fix >= {adv['fixed'] or 'n/a'}]")
+        if len(p["advisories"]) > 8:
+            print(f"   ... {len(p['advisories']) - 8} more")
+        if p["fix_to"]:
+            print(f"   move to >= {p['fix_to']}")
+
+
+def cmd_diff(a, store):
+    recs = advisories.export_records(store)
+    mem = Store(":memory:")
+    ingest.ingest(mem, [parse_lockfile(a.old, "before"), parse_lockfile(a.new, "after")])
+    advisories.load_records(mem, recs)
+    rows = analysis.summarize(analysis.exposure(mem))
+    key = lambda r: (r["advisory"], r["package"].rsplit("@", 1)[0])  # same package, any version
+    before = {key(r): r for r in rows if r["project"] == "before"}
+    after = {key(r): r for r in rows if r["project"] == "after"}
+    new = [after[k] for k in after if k not in before]
+    gone = [before[k] for k in before if k not in after]
+    print(f"{a.old} -> {a.new}")
+    print(f"  introduced: {len(new)}   resolved: {len(gone)}   unchanged: {len(set(before) & set(after))}")
+    for r in sorted(new, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
+        print(c("  + ", "31") + f"{r['severity']:<8} {r['advisory']}  via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
+    for r in sorted(gone, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
+        print(c("  - ", "32") + f"{r['severity']:<8} {r['advisory']}  was via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
+    if a.fail_on_new and new:
+        sys.exit(1)
+
+
+def cmd_viz(a, store):
+    html = viz.build(store, a.project, a.min_severity)
+    with open(a.output, "w") as f:
+        f.write(html)
+    print(f"wrote {a.output} ({len(html) // 1024} KB, open it in a browser)")
+
+
+def cmd_query(a, store):
+    rows = store.run(a.cypher)
+    print(json.dumps(rows[: a.limit], indent=1, default=str))
+
+
+def cmd_stats(a, store):
+    for k, v in store.counts().items():
+        print(f"{k:<11}{v}")
+
+
+def cmd_demo(a, store):
+    """Rebuild the committed demo store from the bundled example lockfiles + OSV snapshot (offline)."""
+    r = ingest.scan_paths(store, [EXAMPLES])
+    n = advisories.load_file(store, SNAPSHOT)
+    print(f"demo store at {store.path}: {', '.join(r['projects'])}; {n} advisory matches")
+    cmd_stats(a, store)
+
+
+def cmd_mcp(a, store):
+    from .mcp_server import serve
+
+    serve(a.db)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="blast", description="Dependency blast radius on a Relate graph.")
+    p.add_argument("--db", default=DEFAULT_DB, help="Relate store file (default: data/blast.rl or $BLAST_DB)")
+    p.add_argument("--version", action="version", version=__version__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def add(name, fn, help, **kw):
+        sp = sub.add_parser(name, help=help, **kw)
+        sp.set_defaults(fn=fn)
+        return sp
+
+    sp = add("scan", cmd_scan, "ingest lockfiles (file or directory, recursive)")
+    sp.add_argument("paths", nargs="+")
+    sp.add_argument("--name", help="project name (default: directory name)")
+    sp = add("advisories", cmd_advisories, "load the bundled snapshot or sync from osv.dev")
+    sp.add_argument("action", choices=["load", "sync"])
+    sp.add_argument("--file")
+    sp.add_argument("--snapshot", help="with sync: also write the fetched feed to this JSON file")
+    for name, fn, h in (("exposure", cmd_exposure, "vulnerabilities reachable from projects"), ("fix", cmd_fix, "smallest set of upgrades that clears the most exposure")):
+        sp = add(name, fn, h)
+        sp.add_argument("--project")
+        sp.add_argument("--min-severity", choices=["LOW", "MODERATE", "HIGH", "CRITICAL"])
+        sp.add_argument("--limit", type=int, default=40)
+        sp.add_argument("--json", action="store_true")
+    sp = add("why", cmd_why, "why is this package in my project?")
+    sp.add_argument("package", help="name or name@version")
+    sp.add_argument("--project")
+    sp = add("check", cmd_check, "blast radius of a package before you change it")
+    sp.add_argument("package", help="name or name@version")
+    sp.add_argument("--ecosystem", choices=["npm", "PyPI", "crates.io"])
+    sp.add_argument("--json", action="store_true")
+    sp = add("diff", cmd_diff, "exposure introduced/resolved between two lockfiles")
+    sp.add_argument("old")
+    sp.add_argument("new")
+    sp.add_argument("--fail-on-new", action="store_true", help="exit 1 if the change introduces exposure (CI gate)")
+    sp = add("viz", cmd_viz, "write a self-contained HTML graph of the exposure")
+    sp.add_argument("-o", "--output", default="blast.html")
+    sp.add_argument("--project")
+    sp.add_argument("--min-severity", choices=["LOW", "MODERATE", "HIGH", "CRITICAL"])
+    sp = add("query", cmd_query, "run raw Cypher")
+    sp.add_argument("cypher")
+    sp.add_argument("--limit", type=int, default=50)
+    add("stats", cmd_stats, "node and relationship counts")
+    add("demo", cmd_demo, "rebuild the demo store from bundled examples (offline)")
+    add("mcp", cmd_mcp, "serve the MCP server on stdio")
+    return p
+
+
+def main(argv: list[str] | None = None) -> None:
+    a = build_parser().parse_args(argv)
+    store = None if a.cmd == "mcp" else Store(a.db)
+    try:
+        a.fn(a, store)
+    except (FileNotFoundError, ValueError) as e:
+        sys.exit(f"blast: {e}")
+
+
+if __name__ == "__main__":
+    main()

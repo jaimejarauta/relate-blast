@@ -1,0 +1,9 @@
+[package]
+name = "cli-tool"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+chrono = "=0.4.19"
+regex = "=1.5.4"
+smallvec = "=1.6.0"

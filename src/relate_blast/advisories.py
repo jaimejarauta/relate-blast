@@ -1,0 +1,185 @@
+"""Advisory feed: load OSV-shaped JSON, match to packages, optional live OSV sync."""
+
+from __future__ import annotations
+
+import json
+import urllib.request
+
+from .store import Store
+from .versions import in_ranges
+
+SEV_RANK = {"CRITICAL": 4, "HIGH": 3, "MODERATE": 2, "MEDIUM": 2, "LOW": 1, "UNKNOWN": 0}
+ID_PRIORITY = ("GHSA-", "RUSTSEC-", "PYSEC-", "CVE-")
+OSV = "https://api.osv.dev/v1"
+
+
+def sev_rank(s: str | None) -> int:
+    return SEV_RANK.get((s or "UNKNOWN").upper(), 0)
+
+
+def normalize(vuln: dict) -> list[dict]:
+    """OSV vulnerability -> flat records, one per affected package."""
+    sev = (vuln.get("database_specific") or {}).get("severity", "UNKNOWN")
+    out = []
+    for aff in vuln.get("affected", []):
+        pkg = aff.get("package") or {}
+        if not pkg.get("name"):
+            continue
+        ranges = []
+        for r in aff.get("ranges", []):
+            if r.get("type") not in ("SEMVER", "ECOSYSTEM"):
+                continue
+            cur: dict = {}
+            for ev in r.get("events", []):
+                if "introduced" in ev:
+                    if cur:
+                        ranges.append(cur)
+                    cur = {"introduced": ev["introduced"]}
+                else:
+                    cur.update({k: v for k, v in ev.items() if k in ("fixed", "last_affected")})
+                    ranges.append(cur)
+                    cur = {}
+            if cur:
+                ranges.append(cur)
+        out.append(
+            {
+                "id": vuln["id"],
+                "aliases": vuln.get("aliases", []),
+                "ecosystem": pkg["ecosystem"],
+                "package": pkg["name"],
+                "severity": str(sev).upper(),
+                "summary": vuln.get("summary") or (vuln.get("details", "")[:140]),
+                "ranges": ranges,
+                "versions": aff.get("versions", []),
+            }
+        )
+    return out
+
+
+def dedupe(records: list[dict]) -> list[dict]:
+    """Collapse GHSA/PYSEC/CVE twins of one issue into the best-known id."""
+    keep: dict[tuple, dict] = {}
+    for r in sorted(records, key=lambda r: _prio(r["id"])):
+        group = {r["id"], *r["aliases"]}
+        dup = False
+        for (eco, pkg, _), kept in keep.items():
+            if eco == r["ecosystem"] and pkg == r["package"] and group & ({kept["id"]} | set(kept["aliases"])):
+                kept["aliases"] = sorted(set(kept["aliases"]) | group - {kept["id"]})
+                dup = True
+                break
+        if not dup:
+            keep[(r["ecosystem"], r["package"], r["id"])] = dict(r)
+    return list(keep.values())
+
+
+def _prio(i: str) -> int:
+    for n, p in enumerate(ID_PRIORITY):
+        if i.startswith(p):
+            return n
+    return len(ID_PRIORITY)
+
+
+def load_records(store: Store, records: list[dict]) -> int:
+    """Upsert advisories then recompute AFFECTS edges. Returns number of AFFECTS edges."""
+    rows = [
+        {
+            "id": r["id"],
+            "key": f'{r["id"]}|{r["ecosystem"]}:{r["package"]}',
+            "severity": r["severity"],
+            "summary": r["summary"],
+            "aliases": r["aliases"],
+            "ranges": json.dumps(r["ranges"]),
+            "versions": json.dumps(r.get("versions", [])),
+            "eco": r["ecosystem"],
+            "pkg": r["package"],
+        }
+        for r in records
+    ]
+    with store.session(write=True) as db:
+        db.execute("MATCH (a:Advisory) DETACH DELETE a")
+        for i in range(0, len(rows), 200):
+            db.execute(
+                "UNWIND $rows AS r MERGE (a:Advisory {key: r.key}) "
+                "SET a.id = r.id, a.severity = r.severity, a.summary = r.summary, a.aliases = r.aliases, "
+                "a.ecosystem = r.eco, a.package = r.pkg, a.ranges = r.ranges, a.versions = r.versions",
+                {"rows": rows[i : i + 200]},
+            )
+    return link(store)
+
+
+def link(store: Store) -> int:
+    """(Re)compute (:Advisory)-[:AFFECTS {fixed}]->(:Package) from stored ranges."""
+    with store.session(write=True) as db:
+        advs = list(db.execute("MATCH (a:Advisory) RETURN a.key AS id, a.ecosystem AS eco, a.package AS pkg, a.ranges AS ranges, a.versions AS versions"))
+        pkgs = list(db.execute("MATCH (p:Package) RETURN p.id AS id, p.ecosystem AS eco, p.name AS name, p.version AS version"))
+        db.execute("MATCH ()-[r:AFFECTS]->() DELETE r")
+        by_key: dict[tuple, list[dict]] = {}
+        for p in pkgs:
+            by_key.setdefault((p["eco"], p["name"].lower()), []).append(p)
+        edges = []
+        for a in advs:
+            for p in by_key.get((a["eco"], a["pkg"].lower()), []):
+                fixed = in_ranges(p["version"], json.loads(a["ranges"]), json.loads(a["versions"]))
+                if fixed is not None:
+                    edges.append({"a": a["id"], "p": p["id"], "fixed": fixed})
+        for i in range(0, len(edges), 300):
+            db.execute(
+                "UNWIND $e AS e MATCH (a:Advisory {key: e.a}), (p:Package {id: e.p}) "
+                "MERGE (a)-[r:AFFECTS]->(p) SET r.fixed = e.fixed",
+                {"e": edges[i : i + 300]},
+            )
+    return len(edges)
+
+
+def load_file(store: Store, path: str) -> int:
+    data = json.load(open(path))
+    return load_records(store, data["advisories"] if isinstance(data, dict) else data)
+
+
+def export_records(store: Store) -> list[dict]:
+    rows = store.run(
+        "MATCH (a:Advisory) RETURN a.id AS id, a.aliases AS aliases, a.ecosystem AS ecosystem, "
+        "a.package AS package, a.severity AS severity, a.summary AS summary, a.ranges AS ranges, a.versions AS versions ORDER BY id"
+    )
+    for r in rows:
+        r["ranges"] = json.loads(r["ranges"])
+        r["versions"] = json.loads(r["versions"])
+    return rows
+
+
+def _post(url: str, body: dict) -> dict:
+    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def _get(url: str) -> dict:
+    with urllib.request.urlopen(url, timeout=30) as r:
+        return json.load(r)
+
+
+def fetch_osv(packages: list[tuple[str, str, str]]) -> list[dict]:
+    """Query the free OSV.dev API for (ecosystem, name, version) triples."""
+    ids: set[str] = set()
+    for i in range(0, len(packages), 500):
+        chunk = packages[i : i + 500]
+        res = _post(
+            f"{OSV}/querybatch",
+            {"queries": [{"package": {"ecosystem": e, "name": n}, "version": v} for e, n, v in chunk]},
+        )
+        for r in res.get("results", []):
+            ids.update(v["id"] for v in r.get("vulns", []))
+    records: list[dict] = []
+    for vid in sorted(ids):
+        records.extend(normalize(_get(f"{OSV}/vulns/{vid}")))
+    asked = {(e, n.lower()) for e, n, _ in packages}
+    return dedupe([r for r in records if (r["ecosystem"], r["package"].lower()) in asked])
+
+
+def sync_osv(store: Store, snapshot: str | None = None) -> tuple[int, int]:
+    pk = store.run("MATCH (p:Package) RETURN DISTINCT p.ecosystem AS e, p.name AS n, p.version AS v")
+    records = fetch_osv([(r["e"], r["n"], r["v"]) for r in pk])
+    if snapshot:
+        with open(snapshot, "w") as f:
+            json.dump({"source": "osv.dev", "advisories": records}, f, indent=1, sort_keys=True)
+    return len(records), load_records(store, records)
