@@ -105,10 +105,13 @@ blast --db my.rl exposure
 ```
 $ blast fix --limit 4
 202 exposures over 344 dependency paths. Greedy plan:
- 1. pillow@9.5.0 -> >= 13.0.0  [vulnerable package]  clears 55 (CRITICAL) in ml-api  | cumulative 55/202
- 2. webpack-dev-server@3.11.0 -> >= 5.2.6  [vulnerable package]  clears 46 (CRITICAL) in legacy-build  | cumulative 101/202
- 3. axios@1.6.0 -> >= 1.20.0  [vulnerable package]  clears 27 (HIGH) in webshop-next  | cumulative 128/202
- 4. requests@2.25.1 -> >= 2.33.0  [vulnerable package]  clears 13 (HIGH) in ml-api  | cumulative 141/202
+ 1. pillow@9.5.0 -> >= 13.0.0  [vulnerable package]  clears 55 [55 own, 0 downstream] (CRITICAL) in ml-api  | cumulative 55/202
+ 2. webpack-dev-server@3.11.0 -> >= 5.2.6  [vulnerable package]  clears 46 [6 own, 40 downstream] (CRITICAL) in legacy-build  | cumulative 101/202
+ 3. axios@1.6.0 -> >= 1.20.0  [vulnerable package]  clears 27 [27 own, 0 downstream] (HIGH) in webshop-next  | cumulative 128/202
+ 4. requests@2.25.1 -> >= 2.33.0  [vulnerable package]  clears 13 [4 own, 9 downstream] (HIGH) in ml-api  | cumulative 141/202
+
+$ blast why decode-uri-component
+legacy-build: legacy-build -> webpack-dev-server@3.11.0 -> http-proxy-middleware@0.19.1 -> micromatch@3.1.10 -> snapdragon@0.8.2 -> source-map-resolve@0.5.3 -> decode-uri-component@0.2.2
 
 $ blast shared
 lodash@4.17.15                 5 advisories  shared by legacy-build, webshop
@@ -141,7 +144,16 @@ $ blast diff examples/webshop/package-lock.json examples/webshop-next/package-lo
 claude mcp add blast -- /ABS/PATH/relate-blast/.venv/bin/blast --db /ABS/PATH/relate-blast/data/blast.rl mcp
 ```
 
-Codex / Gemini CLI / any MCP client: command `/ABS/PATH/.venv/bin/blast`, args `["--db", "/ABS/PATH/data/blast.rl", "mcp"]` (stdio). Tools (8): `list_projects`, `exposure_report`, `fix_plan`, `shared_exposure`, `check_blast_radius`, `why_package`, `scan_lockfile`, `run_cypher` (read-only, enforced by Relate's read-only open). Answers are JSON with row caps and hints, so agents do not drown in output. Try: "Before you bump qs, check its blast radius."
+Codex / Gemini CLI / any MCP client: command `/ABS/PATH/.venv/bin/blast`, args `["--db", "/ABS/PATH/data/blast.rl", "mcp"]` (stdio). Tools (8): `list_projects`, `exposure_report`, `fix_plan`, `shared_exposure`, `check_blast_radius`, `why_package`, `scan_lockfile`, `run_cypher` (read-only, enforced by Relate's read-only open). Answers are JSON with row caps and hints, so agents do not drown in output. Try: "Before you bump lodash, check its blast radius." The agent calls `check_blast_radius` and gets (trimmed):
+
+```json
+{"query": "lodash@4.17.15", "found": true, "results": [{
+  "package": "npm:lodash@4.17.15", "verdict": "EXPOSED", "fix_to": "4.18.0",
+  "transitive_dependents": 4, "projects_affected": ["legacy-build", "webshop"],
+  "advisories": [{"id": "GHSA-r5fr-rjxr-66jc", "severity": "HIGH", "fixed": "4.18.0", "summary": "lodash vulnerable to Code Injection via `_.template` ..."}, "..."]}]}
+```
+
+So the agent knows, before it edits `package-lock.json`, that the bump touches two projects and which version clears everything.
 
 ## Where the data lives
 
@@ -153,7 +165,7 @@ Codex / Gemini CLI / any MCP client: command `/ABS/PATH/.venv/bin/blast`, args `
 ## Tests
 
 ```bash
-pip install -e '.[dev]' && pytest -q      # 24 tests: parsers on real lockfiles, version ranges, path/diamond logic, fix plan, diff, shared exposure, viewer data and offline check, MCP read-only guard, 4 concurrent processes on one store
+pip install -e '.[dev]' && pytest -q      # 26 tests: parsers on real lockfiles, version ranges, path/diamond logic, fix plan, diff, shared exposure, viewer data and offline check, MCP read-only guard, 4 concurrent processes on one store
 ```
 
 ## Limits (honest list)
@@ -161,7 +173,7 @@ pip install -e '.[dev]' && pytest -q      # 24 tests: parsers on real lockfiles,
 - Version comparison is a compact comparator, not a full semver/PEP 440 implementation (pre-release edge cases may differ). Peer dependencies and npm workspaces are ignored; `package-lock.json` v1 is unsupported.
 - Poetry edges link to every locked version of a dependency name (constraints are not evaluated); Cargo identity ignores the registry/git source. Chains deeper than 64 edges are not followed. Writes are not wrapped in one explicit transaction (one write session per command).
 - Advisories are matched by package version only, not by reachability of the vulnerable function, so "exposed" means "a vulnerable version is in the dependency graph".
-- The fix plan is a heuristic: bumping a transitive parent clears the exposure only if its new release stops pulling the vulnerable version; the report says which role each step has.
+- The fix plan is a heuristic (steps report `own` exposures, fixed by a known OSV version, and `downstream` ones, which depend on the new release actually dropping the vulnerable child): bumping a transitive parent clears the exposure only if its new release stops pulling the vulnerable version; the report says which role each step has.
 - Relate is a single-process engine; Blast shares the file by open-per-call locking, which suits agent tool calls but not high-write workloads.
 
 ## AI and third-party disclosure

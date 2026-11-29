@@ -243,3 +243,23 @@ def test_cypher_catalogue_runs_in_relate(tiny):
     assert len(analysis.QUERIES) == 5
     assert all("MATCH" in q for q in analysis.QUERIES.values())
     assert tiny.run(analysis.SHARED_CYPHER)[0]["package"] == "npm:c@1.1.0"
+
+
+def test_viewer_escapes_project_name(tiny):
+    from relate_blast import viz
+
+    html = viz.build(tiny, project="<img src=x onerror=alert(1)>")
+    assert "<img src=x" not in html.split("<script>")[0]
+
+
+def test_check_dependents_stay_inside_one_project(tiny):
+    from relate_blast import analysis, ingest
+    from relate_blast.parsers import Lock, pid
+
+    lk = Lock("other2", "npm", "q/package-lock.json")  # has z -> b, but never reaches c
+    lk.packages[pid("npm", "z", "1.0.0")] = ("z", "1.0.0")
+    lk.packages[pid("npm", "b", "1.0.0")] = ("b", "1.0.0")
+    lk.edges.add((pid("npm", "z", "1.0.0"), pid("npm", "b", "1.0.0")))
+    lk.direct = {pid("npm", "z", "1.0.0"): False}
+    ingest.ingest(tiny, [lk])
+    assert analysis.blast_radius(tiny, "c")["results"][0]["transitive_dependents"] == 3  # a, b, d; not z (z->b lives in another project)

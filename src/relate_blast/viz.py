@@ -8,6 +8,7 @@ Two views, both fed by the same Cypher exposure query run in Relate:
 
 from __future__ import annotations
 
+import html
 import json
 
 from . import analysis
@@ -38,7 +39,8 @@ def focus_data(rows: list[dict]) -> list[dict]:
             if r["fixed"] and (fix is None or vkey(r["fixed"]) > vkey(fix)):
                 fix = r["fixed"]
         unfixed = any(not a["fixed"] for a in adv.values())
-        paths = sorted({tuple([r["project"], *r["chain"]]) for r in rs}, key=lambda p: (len(p), p))[:MAX_FOCUS_PATHS]
+        all_paths = sorted({tuple([r["project"], *r["chain"]]) for r in rs}, key=lambda p: (len(p), p))
+        paths = all_paths[:MAX_FOCUS_PATHS]  # drawn; gates below use every path so a hidden bypass is not ignored
         dist: dict[str, int] = {}
         for p in paths:
             for i, n in enumerate(p):
@@ -47,7 +49,7 @@ def focus_data(rows: list[dict]) -> list[dict]:
         outer = max(d for n, d in dist.items() if n not in projects) + 1
         ring = {n: (outer if n in projects else d) for n, d in dist.items()}
         by_proj: dict[str, list[tuple]] = {}
-        for p in paths:
+        for p in all_paths:
             by_proj.setdefault(p[0], []).append(p)
         gates = {
             pr: [n for n in ps[0][1:] if all(n in q for q in ps)] for pr, ps in sorted(by_proj.items())
@@ -63,6 +65,7 @@ def focus_data(rows: list[dict]) -> list[dict]:
                 "nodes": [{"id": n, "ring": ring[n], "project": n in projects} for n in sorted(ring)],
                 "edges": sorted({(p[i], p[i + 1]) for p in paths for i in range(len(p) - 1)}),
                 "paths": [list(p) for p in paths],
+                "total_paths": len(all_paths),
                 "projects": projects,
                 "gates": gates,
             }
@@ -142,8 +145,8 @@ function layout(f){
   const r0=78,r1=C-92;for(let i=1;i<=k;i++)R[i]=k===1?r0+(r1-r0)/2:r0+(r1-r0)*(i-1)/(k-1);
   const Rp=C-62,pos={};
   f.projects.forEach(pr=>ang[pr]=pa[pr]);
-  const byRing={};f.nodes.forEach(n=>{if(n.ring&&!n.project)(byRing[n.ring]=byRing[n.ring]||[]).push(n)});
-  Object.entries(byRing).forEach(([r,ns])=>{ns.sort((a,b)=>ang[a.id]-ang[b.id]);const gap=26/R[r];
+  const byRing={};f.nodes.forEach(n=>{if(n.ring)(byRing[n.ring]=byRing[n.ring]||[]).push(n)});
+  Object.entries(byRing).forEach(([r,ns])=>{ns.sort((a,b)=>ang[a.id]-ang[b.id]);const gap=26/(n0=>n0.project?Rp:R[r])(ns[0]);
     for(let it=0;it<40;it++){for(let i=1;i<ns.length;i++){const d=ang[ns[i].id]-ang[ns[i-1].id];if(d<gap){const m=(gap-d)/2;ang[ns[i].id]+=m;ang[ns[i-1].id]-=m}}}});
   f.nodes.forEach(n=>{if(n.ring===0){pos[n.id]=[C,C];return}const r=n.project?Rp:R[n.ring];pos[n.id]=[C+r*Math.cos(ang[n.id]),C+r*Math.sin(ang[n.id])]});
   return{pos,R,Rp,ang,k};
@@ -182,9 +185,9 @@ function setHL(pathsOn){
 }
 function summary(){
   setHL([]);const f=cur;dt.textContent='Blast radius of '+f.label;
-  detail.innerHTML=`<p><span class="sev" style="background:${col(f.worst)}">${f.worst}</span> ${f.advisories.length} advisories, reaches <b>${f.projects.length}</b> project(s) over ${f.paths.length} chain(s).</p>
+  detail.innerHTML=`<p><span class="sev" style="background:${col(f.worst)}">${esc(f.worst)}</span> ${f.advisories.length} advisories, reaches <b>${f.projects.length}</b> project(s) over ${f.total_paths} chain(s).</p>
   <p>${f.fix_to?`One upgrade clears all of them: <b>${esc(f.label.split('@')[0])} &ge; ${esc(f.fix_to)}</b>.`:'At least one advisory has no fixed release yet.'}</p>
-  <ul style="padding-left:16px;margin:6px 0">`+f.advisories.slice(0,6).map(a=>`<li><span class="sev" style="background:${col(a.severity)}">${a.severity}</span> ${esc(a.id)}<br><span style="color:var(--mut)">${esc((a.summary||'').slice(0,90))}</span></li>`).join('')+(f.advisories.length>6?`<li>... ${f.advisories.length-6} more</li>`:'')+'</ul><p style="color:var(--mut)">Click a project to see its chain and the upgrade path.</p>';
+  <ul style="padding-left:16px;margin:6px 0">`+f.advisories.slice(0,6).map(a=>`<li><span class="sev" style="background:${col(a.severity)}">${esc(a.severity)}</span> ${esc(a.id)}<br><span style="color:var(--mut)">${esc((a.summary||'').slice(0,90))}</span></li>`).join('')+(f.advisories.length>6?`<li>... ${f.advisories.length-6} more</li>`:'')+'</ul><p style="color:var(--mut)">Click a project to see its chain and the upgrade path.</p>';
 }
 function pick(id){
   const f=cur,on=f.paths.filter(p=>p.includes(id));setHL(on);sel=id;
@@ -193,7 +196,7 @@ function pick(id){
   const proj=on.map(p=>p[0]).filter((v,i,a)=>a.indexOf(v)===i),p0=on.slice().sort((a,b)=>a.length-b.length)[0];
   const chain=p0;
   let h=`<p style="margin:0 0 8px">${on.length} chain(s) through <code>${esc(short(id))}</code> to ${proj.map(esc).join(', ')}. Shortest:</p><div class="rail">`+
-   chain.map((n,i)=>`<div class="step"><u style="background:${i===0?'var(--proj)':i===chain.length-1?col(f.worst):'var(--neu)'}"></u><span><code>${esc(i?short(n):n)}</code>${i===chain.length-1?' <span class="sev" style="background:'+col(f.worst)+'">'+f.worst+'</span>':''}</span></div>`).join('')+'</div>';
+   chain.map((n,i)=>`<div class="step"><u style="background:${i===0?'var(--proj)':i===chain.length-1?col(f.worst):'var(--neu)'}"></u><span><code>${esc(i?short(n):n)}</code>${i===chain.length-1?' <span class="sev" style="background:'+col(f.worst)+'">'+esc(f.worst)+'</span>':''}</span></div>`).join('')+'</div>';
   const pr=p0[0],gates=(f.gates[pr]||[]).filter(n=>n!==f.id);
   h+=`<div class="step fix"><span><b>Smallest fix:</b> ${f.fix_to?`upgrade <code>${esc(f.label.split('@')[0])}</code> to &ge; <b>${esc(f.fix_to)}</b>; clears ${f.advisories.length} advisories in ${f.projects.map(esc).join(', ')}.`:'no fixed release for every advisory yet; replace or pin around <code>'+esc(f.label)+'</code>.'}
   ${gates.length?`<br><span style="color:var(--mut)">Every chain from <b>${esc(pr)}</b> runs through ${gates.map(n=>'<code>'+esc(short(n))+'</code>').join(', ')}: upgrading one of them cuts the exposure if its new release drops the vulnerable version.</span>`:''}</span></div>`;
@@ -214,8 +217,8 @@ D.focus.forEach((f,i)=>{const b=document.createElement('button');b.className='ch
   edges.forEach(x=>x.e.setAttribute('class','edge'+(ek.has(x.a+'>'+x.b)?' on':'')));Object.values(nodes).forEach(o=>o.gg.setAttribute('class','node'+(inn.has(o.n.id)?'':' dim')));
   dt.textContent=nodes[id].n.label;detail.innerHTML=`<p>${onp.length} path(s) through this node:</p><pre>`+onp.slice(0,8).map(p=>esc(p.join(' -> '))).join('\n')+'</pre>'}
 })();
-document.getElementById('plan').innerHTML=D.plan.map(s=>`<li><b>${esc(short(s.package))}</b> <span class="sev" style="background:${col(s.worst)}">${s.worst}</span><br>${esc(s.role)}${s.upgrade_to?', upgrade to &ge; '+esc(s.upgrade_to):''}: clears ${s.clears} exposure(s) in ${s.projects.map(esc).join(', ')}</li>`).join('')||'<li>No exposure found.</li>';
-if(D.focus.length)drawFocus(Math.min(+H.get('focus')||0,D.focus.length-1));else g.innerHTML='<text x="20" y="40">No exposure found.</text>';
+document.getElementById('plan').innerHTML=D.plan.map(s=>`<li><b>${esc(short(s.package))}</b> <span class="sev" style="background:${col(s.worst)}">${esc(s.worst)}</span><br>${esc(s.role)}${s.upgrade_to?', upgrade to &ge; '+esc(s.upgrade_to):''}: clears ${s.clears} exposure(s) in ${s.projects.map(esc).join(', ')}</li>`).join('')||'<li>No exposure found.</li>';
+if(D.focus.length)drawFocus(Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)));else g.innerHTML='<text x="20" y="40">No exposure found.</text>';
 if(H.get('tab')==='2')tab('2');
 </script></body></html>
 """
@@ -272,7 +275,7 @@ def build(store: Store, project: str | None = None, min_severity: str | None = N
     }
     sub = f"{len(rows)} exposure paths" + (f" in {project}" if project else " across all projects") + "."
     return (
-        TEMPLATE.replace("__SUBTITLE__", sub)
+        TEMPLATE.replace("__SUBTITLE__", html.escape(sub))
         .replace("__CYPHER__", analysis.EXPOSURE_CYPHER.strip().replace("<", "&lt;"))
         .replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
     )

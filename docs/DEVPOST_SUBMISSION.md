@@ -32,7 +32,7 @@ Single-file mode (`data/blast.rl`, committed and inspectable). Relate holds an e
 Relate's single-process model (solved with open-per-call locking); resolving npm's nested `node_modules` and uv's multi-version packages into correct dependency edges; making the fix plan honest (a node covers an exposure only if it is on every path).
 
 ### Accomplishments
-Real lockfiles generated with npm/uv/cargo, a real OSV snapshot, 24 passing tests, a rebuild-from-scratch command that reproduces the committed store, and an agent-ready MCP surface.
+Real lockfiles generated with npm/uv/cargo, a real OSV snapshot, 26 passing tests, a rebuild-from-scratch command that reproduces the committed store, and an agent-ready MCP surface.
 
 ### What we learned
 An embedded graph removes the usual friction: the whole analysis is one file that can be committed, diffed in CI and handed to an agent.

@@ -37,7 +37,8 @@ ORDER BY id
 """
 
 DEPENDENTS_CYPHER = f"""
-MATCH (v:Package {{id: $id}})<-[:DEPENDS_ON*1..{MAX_DEPTH}]-(u:Package)
+MATCH path = (v:Package {{id: $id}})<-[:DEPENDS_ON*1..{MAX_DEPTH}]-(u:Package)
+WHERE all(r IN relationships(path) WHERE r.project = relationships(path)[0].project)
 RETURN count(DISTINCT u) AS n
 """
 
@@ -126,6 +127,8 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
                 "role": "vulnerable package" if best in leaf_fix else ("direct dependency" if best in direct_ids else "transitive parent"),
                 "upgrade_to": leaf_fix.get(best),
                 "clears": len(got),
+                "own": sum(1 for k in got if k[2] == best),  # exposures on this very package (OSV-fixed version known)
+                "downstream": sum(1 for k in got if k[2] != best),  # exposures further down the chain (verify the new release)
                 "projects": sorted({k[0] for k in got}),
                 "advisory_count": len({k[1] for k in got}),
                 "advisories": sorted({k[1] for k in got}, key=lambda a: -sev_rank(_sev_of(meta, got, a)))[:10],

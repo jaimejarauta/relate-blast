@@ -75,7 +75,7 @@ def cmd_fix(a, store):
     for i, s in enumerate(plan["steps"][: a.limit], 1):
         done += s["clears"]
         to = f" -> >= {s['upgrade_to']}" if s["upgrade_to"] else (" -> (no fixed release for some advisories)" if s["role"] == "vulnerable package" else "")
-        print(f"{i:>2}. {short(s['package'])}{to}  [{s['role']}]  clears {s['clears']} ({s['worst']}) in {', '.join(s['projects'])}  | cumulative {done}/{plan['exposed_items']}")
+        print(f"{i:>2}. {short(s['package'])}{to}  [{s['role']}]  clears {s['clears']} [{s['own']} own, {s['downstream']} downstream] ({s['worst']}) in {', '.join(s['projects'])}  | cumulative {done}/{plan['exposed_items']}")
     if plan["steps"] and plan["steps"][0]["role"] != "vulnerable package":
         print("\nnote: transitive/direct parents clear the exposure only if their new release stops pulling the vulnerable version.")
 
@@ -229,7 +229,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     a = build_parser().parse_args(argv)
-    store = None if a.cmd == "mcp" else Store(a.db)
+    store = None if a.cmd in ("mcp", "cypher") else Store(a.db)
     try:
         a.fn(a, store)
     except (FileNotFoundError, ValueError) as e:
