@@ -109,7 +109,10 @@ h2{font:600 15px/1.2 var(--head);margin:0 0 8px;letter-spacing:.01em}
 .sev{display:inline-block;padding:0 6px;border-radius:2px;font-size:11px;color:#101317;font-weight:600}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 0;color:var(--mut);font-size:12px;align-items:center}
 .scale{display:inline-flex;height:8px;width:110px;vertical-align:middle}.scale i{flex:1}
-ol{padding-left:18px;margin:0}li{margin:5px 0}
+.fp{width:100%;border-collapse:collapse;font-size:12px}.fp th{color:var(--mut);font-weight:400;text-align:left;padding:0 6px 4px 0;border-bottom:1px solid var(--line)}
+.fp td{padding:4px 6px 4px 0;border-bottom:1px solid #20262d;vertical-align:top}.fp .n{text-align:right;padding-right:0}
+.fp td:first-child b{font:600 12px var(--mono)}.fp small{display:block;color:var(--mut);font-size:11px}.fp .ver{font:12px var(--mono);white-space:nowrap}.fp .dim{color:var(--mut)}
+.lead{stroke:var(--mut);stroke-width:.75;fill:none;opacity:.7}
 .step{display:flex;gap:8px;align-items:flex-start;margin:0 0 2px}.step u{display:block;width:8px;height:8px;margin-top:5px;flex:none;text-decoration:none}
 .step.fix{margin-top:8px;padding:8px;border:1px solid var(--line);background:var(--bg2)}
 .rail{border-left:1px solid var(--line);margin-left:4px;padding-left:12px}
@@ -122,7 +125,7 @@ ol{padding-left:18px;margin:0}li{margin:5px 0}
 <div class="legend"><span>Severity <span class="scale"><i style="background:var(--LOW)"></i><i style="background:var(--MODERATE)"></i><i style="background:var(--HIGH)"></i><i style="background:var(--CRITICAL)"></i></span> low to critical</span>
 <span><span style="color:var(--proj)">&#9632;</span> project</span><span><span style="color:var(--neu)">&#9679;</span> package on a chain</span><span>node size = advisories</span><span>click a node: chain and upgrade path</span></div></div>
 <aside><div class="card"><h2 id="dt">Upgrade path</h2><div id="detail">Click a project or a package on the graph.</div></div>
-<div class="card"><h2>Fix plan (greedy cover)</h2><ol id="plan"></ol></div>
+<div class="card"><h2>Fix plan (greedy cover)</h2><div id="plan"></div></div>
 <div class="card"><h2>Cypher behind this view</h2><pre>__CYPHER__</pre></div></aside></main>
 <script>
 const D=__DATA__,NS='http://www.w3.org/2000/svg',SEV=['LOW','MODERATE','HIGH','CRITICAL'];
@@ -161,23 +164,38 @@ function drawFocus(i){
   cur=D.focus[i];sel=null;g.innerHTML='';g.setAttribute('viewBox',`0 0 ${VB} ${VB}`);
   document.querySelectorAll('.chip').forEach((c,j)=>c.classList.toggle('on',j===i));
   const f=cur,L=layout(f),P=L.pos,wc=col(f.worst);
-  for(let r=1;r<=L.k;r++){el('circle',{cx:C,cy:C,r:L.R[r],fill:'none',stroke:'#222c43','stroke-dasharray':'2 5'},g);
+  for(let r=1;r<=L.k;r++){el('circle',{cx:C,cy:C,r:L.R[r],fill:'none',stroke:'#262d36','stroke-dasharray':'2 5'},g);
     const t=el('text',{x:C+4,y:C-L.R[r]-3,class:'ringlbl'},g);t.textContent=r+(r===1?' hop':' hops')}
-  el('circle',{cx:C,cy:C,r:L.Rp,fill:'none',stroke:'#222c43'},g);
+  el('circle',{cx:C,cy:C,r:L.Rp,fill:'none',stroke:'#262d36'},g);
   const eg=el('g',{},g),edges=f.edges.map(([a,b])=>{ // a depends on b: draw from b (inner) to a (outer) so the blast flows outward
     const[x1,y1]=P[b],[x2,y2]=P[a],mx=(x1+x2)/2+(C-(x1+x2)/2)*.12,my=(y1+y2)/2+(C-(y1+y2)/2)*.12;
     return{a,b,e:el('path',{class:'edge',d:`M${x1},${y1} Q${mx},${my} ${x2},${y2}`},eg)}});
-  const nodes={};f.nodes.forEach(n=>{const[x,y]=P[n.id],gg=el('g',{class:'node',transform:`translate(${x},${y})`},g),s=nodeSev(n.id);
+  const nodes={},labels=[];f.nodes.forEach(n=>{const[x,y]=P[n.id],gg=el('g',{class:'node',transform:`translate(${x},${y})`},g),s=nodeSev(n.id);
     const adv=D.nadv[n.id]||0,isC=n.ring===0;
     if(n.project){el('rect',{x:-8,y:-8,width:16,height:16,rx:3,fill:'var(--proj)'},gg)}
     else if(isC){el('circle',{r:22,fill:wc,stroke:'#fff','stroke-width':2},gg);const t=el('text',{y:4,'text-anchor':'middle',style:'font-weight:700;font-size:13px;fill:#0b0f17;stroke:none'},gg);t.textContent=f.advisories.length}
     else el('circle',{r:s?Math.min(5+Math.sqrt(adv)*1.6,13):5,fill:s?col(s):'var(--neu)'},gg);
-    if(!isC){const a=Math.atan2(y-C,x-C),right=Math.cos(a)>=-.05,t=el('text',{x:(right?1:-1)*(n.project?15:11),y:4,'text-anchor':right?'start':'end',style:n.project?'font-weight:700;font-size:12px':''},gg);t.textContent=n.project?n.id:short(n.id)+(adv?`  (${adv})`:'')}
+    if(!isC){const a=Math.atan2(y-C,x-C),right=Math.cos(a)>=-.05,txt=n.project?n.id:short(n.id)+(adv?`  (${adv})`:''),off=n.project?15:11;
+      const t=el('text',{x:(right?1:-1)*off,y:4,'text-anchor':right?'start':'end',style:n.project?'font-weight:700;font-size:12px':''},gg);t.textContent=txt;
+      labels.push({gg,t,x,y,right,off,dy:0,w:txt.length*(n.project?7:5.8)+4})}
     else{const t=el('text',{y:40,'text-anchor':'middle',style:'font-weight:700;font-size:12px'},gg);t.textContent=f.label}
     gg.addEventListener('click',()=>pick(n.id));nodes[n.id]={n,gg}});
-  cur._ui={edges,nodes};
+  spread(labels);cur._ui={edges,nodes};
   const first=f.nodes.find(n=>n.id===H.get('sel'))?H.get('sel'):null;
   if(first)pick(first);else summary();
+}
+/* push overlapping labels apart vertically (both move half the overlap) and tie displaced ones to their node with a leader line */
+function spread(L){
+  const box=l=>{const x0=l.right?l.x+l.off:l.x-l.off-l.w,y0=l.y+l.dy-10;return{x0,x1:x0+l.w,y0,y1:y0+15}};
+  for(let it=0;it<80;it++){let moved=false;L.sort((a,b)=>a.y+a.dy-b.y-b.dy);
+    for(let i=0;i<L.length;i++)for(let j=i+1;j<L.length;j++){const p=box(L[i]),q=box(L[j]);
+      if(p.x0<q.x1&&q.x0<p.x1&&p.y0<q.y1&&q.y0<p.y1){const m=(Math.min(p.y1,q.y1)-Math.max(p.y0,q.y0))/2+.5;
+        if(L[i].y+L[i].dy<=L[j].y+L[j].dy){L[i].dy-=m;L[j].dy+=m}else{L[i].dy+=m;L[j].dy-=m}moved=true}}
+    L.forEach(l=>{const p=box(l);L.forEach(o=>{ // other nodes' dots are obstacles too: step the label away, 2px at a time
+      if(o!==l&&p.x0<o.x+7&&o.x-7<p.x1&&p.y0<o.y+7&&o.y-7<p.y1){l.dy+=l.y+l.dy>=o.y?2:-2;moved=true}})});
+    if(!moved)break}
+  L.forEach(l=>{if(Math.abs(l.dy)<3)return;const sx=l.right?1:-1;l.t.setAttribute('y',4+l.dy);
+    const ln=el('path',{class:'lead',d:`M${sx*5},0 L${sx*(l.off-3)},${l.dy-3}`});l.gg.insertBefore(ln,l.t)});
 }
 function setHL(pathsOn){
   const ek=new Set(),nk=new Set();pathsOn.forEach(p=>{p.forEach(n=>nk.add(n));for(let i=0;i<p.length-1;i++)ek.add(p[i]+'>'+p[i+1])});
@@ -188,7 +206,7 @@ function summary(){
   setHL([]);const f=cur;dt.textContent='Blast radius of '+f.label;
   detail.innerHTML=`<p><span class="sev" style="background:${col(f.worst)}">${esc(f.worst)}</span> ${f.advisories.length} advisories, reaches <b>${f.projects.length}</b> project(s) over ${f.total_paths} chain(s).</p>
   <p>${f.fix_to?`Candidate upgrade for all of them: <b>${esc(f.name)} @ ${esc(f.fix_to)}</b>${f.reopened_by&&f.reopened_by.length?' (an advisory reopens lower versions: '+f.reopened_by.map(esc).join(', ')+')':''}.`:'No known safe version: at least one advisory has no released fix, or reopens every candidate.'}</p>
-  <ul style="padding-left:16px;margin:6px 0">`+f.advisories.slice(0,6).map(a=>`<li><span class="sev" style="background:${col(a.severity)}">${esc(a.severity)}</span> ${esc(a.id)}<br><span style="color:var(--mut)">${esc((a.summary||'').slice(0,90))}</span></li>`).join('')+(f.advisories.length>6?`<li>... ${f.advisories.length-6} more</li>`:'')+'</ul><p style="color:var(--mut)">Click a project to see its chain and the upgrade path.</p>';
+  <ul style="padding-left:16px;margin:6px 0">`+f.advisories.slice(0,6).map(a=>`<li><span class="sev" style="background:${col(a.severity)}">${esc(a.severity)}</span> ${esc(a.id)}<br><span style="color:var(--mut)">${esc((a.summary||'').length>90?(a.summary||'').slice(0,88).replace(/\s+\S*$/,'')+'…':(a.summary||''))}</span></li>`).join('')+(f.advisories.length>6?`<li>... ${f.advisories.length-6} more</li>`:'')+'</ul><p style="color:var(--mut)">Click a project to see its chain and the upgrade path.</p>';
 }
 function pick(id){
   const f=cur,on=f.paths.filter(p=>p.includes(id));setHL(on);sel=id;
@@ -218,7 +236,12 @@ D.focus.forEach((f,i)=>{const b=document.createElement('button');b.className='ch
   edges.forEach(x=>x.e.setAttribute('class','edge'+(ek.has(x.a+'>'+x.b)?' on':'')));Object.values(nodes).forEach(o=>o.gg.setAttribute('class','node'+(inn.has(o.n.id)?'':' dim')));
   dt.textContent=nodes[id].n.label;detail.innerHTML=`<p>${onp.length} path(s) through this node:</p><pre>`+onp.slice(0,8).map(p=>esc(p.join(' -> '))).join('\n')+'</pre>'}
 })();
-document.getElementById('plan').innerHTML=(D.n_steps>D.plan.length?`<p class="note" style="margin:0 0 6px;color:var(--mut)">Showing ${D.plan.length} of ${D.n_steps} steps.</p>`:'')+(D.uncovered&&D.plan.length?`<p style="margin:0 0 6px;color:var(--mut)">${D.uncovered} exposure(s) are not covered by any step.</p>`:'')+D.plan.map(s=>`<li><b>${esc(short(s.package))}</b> <span class="sev" style="background:${col(s.worst)}">${esc(s.worst)}</span><br>${esc(s.role)}${s.upgrade_to?', upgrade to '+esc(s.upgrade_to):''}: covers up to ${s.own+s.downstream} (${s.own} own, ${s.downstream} downstream, unverified) in ${s.projects.map(esc).join(', ')}</li>`).join('')||(D.uncovered?'<li>No safe upgrade known: '+D.uncovered+' exposure(s) are not covered by any step.</li>':'<li>No exposure found.</li>');
+const SV={CRITICAL:'CRIT',HIGH:'HIGH',MODERATE:'MOD',MEDIUM:'MOD',LOW:'LOW'},ROLE={'direct dependency':'direct dep','transitive parent':'parent'};
+const pnote=t=>`<p style="margin:0 0 6px;color:var(--mut)">${t}</p>`;
+document.getElementById('plan').innerHTML=(D.n_steps>D.plan.length?pnote(`Showing ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} exposure(s) are not covered by any step.`):'')+(D.plan.length?
+ `<table class="fp"><tr><th>Package</th><th>Sev</th><th>Upgrade to</th><th class="n" title="exposures covered; downstream ones are unverified">Covers</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
+  return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td><span class="sev" style="background:${col(s.worst)}">${SV[s.worst]||esc(s.worst)}</span></td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to):esc(ROLE[s.role]||s.role)}</td><td class="n">${s.own+s.downstream}</td></tr>`}).join('')+'</table>'
+ :(D.uncovered?'<p>No safe upgrade known: '+D.uncovered+' exposure(s) are not covered by any step.</p>':'<p>No exposure found.</p>'));
 if(D.focus.length)drawFocus(Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)));else g.innerHTML='<text x="20" y="40">No exposure found.</text>';
 if(H.get('tab')==='2')tab('2');
 </script></body></html>
