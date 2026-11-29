@@ -198,3 +198,48 @@ def test_cypher_tool_disabled_without_file_store():
     from relate_blast.mcp_server import make_server
     out = asyncio.run(make_server(":memory:").call_tool("run_cypher", {"query": "RETURN 1"}))
     assert "disabled" in json.dumps(out, default=str)
+
+
+def test_shared_exposure_across_projects(tiny):
+    from relate_blast import analysis, ingest
+    from relate_blast.parsers import Lock, pid
+
+    assert analysis.shared_exposure(tiny) == []  # only "app" reaches c
+    lk = Lock("app2", "npm", "z/package-lock.json")
+    lk.packages[pid("npm", "c", "1.1.0")] = ("c", "1.1.0")
+    lk.direct = {pid("npm", "c", "1.1.0"): False}
+    ingest.ingest(tiny, [lk])
+    rows = analysis.shared_exposure(tiny)
+    assert rows == [{"package": "npm:c@1.1.0", "projects": ["app", "app2"], "advisory_count": 1}]
+
+
+def test_focus_data_rings_and_gates(tiny):
+    from relate_blast import analysis, viz
+
+    (f,) = viz.focus_data(analysis.exposure(tiny))
+    ring = {n["id"]: n["ring"] for n in f["nodes"]}
+    assert ring["npm:c@1.1.0"] == 0
+    assert ring["npm:b@1.0.0"] == 1 and ring["npm:d@2.0.0"] == 1 and ring["npm:a@1.0.0"] == 2
+    assert ring["app"] == 3  # projects sit on the outermost ring
+    assert f["fix_to"] == "1.2.0" and f["worst"] == "HIGH" and f["projects"] == ["app"]
+    # two chains (via a>b and via d): only the vulnerable package is on both
+    assert f["gates"]["app"] == ["npm:c@1.1.0"]
+    assert ("npm:b@1.0.0", "npm:c@1.1.0") in [tuple(e) for e in f["edges"]]
+
+
+def test_viewer_is_offline_and_embeds_data(tiny):
+    import re
+
+    from relate_blast import viz
+
+    html = viz.build(tiny)
+    assert not re.search(r"<script[^>]+src=|<link[^>]+href=|https?://(?!www\.w3\.org)", html)
+    assert "Blast radius" in html and "GHSA-test-0001" in html and "MATCH path" in html
+
+
+def test_cypher_catalogue_runs_in_relate(tiny):
+    from relate_blast import analysis
+
+    assert len(analysis.QUERIES) == 5
+    assert all("MATCH" in q for q in analysis.QUERIES.values())
+    assert tiny.run(analysis.SHARED_CYPHER)[0]["package"] == "npm:c@1.1.0"

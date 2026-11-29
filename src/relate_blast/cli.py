@@ -80,6 +80,23 @@ def cmd_fix(a, store):
         print("\nnote: transitive/direct parents clear the exposure only if their new release stops pulling the vulnerable version.")
 
 
+def cmd_shared(a, store):
+    rows = analysis.shared_exposure(store)
+    if a.json:
+        print(json.dumps(rows, indent=1))
+        return
+    if not rows:
+        print("no vulnerable package is shared by several projects")
+    for r in rows[: a.limit]:
+        print(f"{short(r['package']):<28} {r['advisory_count']:>3} advisories  shared by {', '.join(r['projects'])}")
+
+
+def cmd_cypher(a, store):
+    for name, q in analysis.QUERIES.items():
+        print(f"// {name}\n{q.strip()}\n")
+    print("// diff: loads both lockfiles into an in-memory Relate graph and runs the exposure query on it")
+
+
 def cmd_why(a, store):
     rows = analysis.why(store, a.package, a.project)
     if not rows:
@@ -182,6 +199,10 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--min-severity", choices=["LOW", "MODERATE", "HIGH", "CRITICAL"])
         sp.add_argument("--limit", type=int, default=40)
         sp.add_argument("--json", action="store_true")
+    sp = add("shared", cmd_shared, "vulnerable packages shared by several projects (one upgrade fixes them all)")
+    sp.add_argument("--limit", type=int, default=40)
+    sp.add_argument("--json", action="store_true")
+    add("cypher", cmd_cypher, "print every Cypher query Blast runs in Relate")
     sp = add("why", cmd_why, "why is this package in my project?")
     sp.add_argument("package", help="name or name@version")
     sp.add_argument("--project")

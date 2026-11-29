@@ -8,7 +8,7 @@
 
 **Built with (tags):** relate, neo4j, cypher, python, mcp, rust (via Relate's engine), osv, claude-code
 
-**Try it out links:** GitHub repo (public, topic `relate`): https://github.com/<your-user>/relate-blast . Demo video: <YouTube/Vimeo URL>.
+**Try it out links:** GitHub repo (public, topic `relate`): https://github.com/jaimejarauta/relate-blast . Demo video: <YouTube/Vimeo URL>.
 
 ## Project description (paste)
 
@@ -16,22 +16,23 @@
 Vulnerability scanners print flat lists. But dependency risk is a graph problem: the same package sits behind several of your direct dependencies, across several projects, and an upgrade can fix one chain while opening another. Relate, an embedded graph database that lives inside the app, is the right tool to ask those questions locally, with no server and no signup.
 
 ### What it does
-Blast parses real lockfiles (npm, uv, poetry, Cargo, pinned requirements) into a Relate graph, `(Project)-[:DIRECT]->(Package)-[:DEPENDS_ON]->(Package)<-[:AFFECTS]-(Advisory)`, and joins them with public OSV advisories. It answers:
-- **exposure**: which advisory reaches which project, through which chain (variable-length Cypher paths walked backwards from the advisory);
-- **fix**: a greedy set cover for the fewest upgrades that clear the most exposure, counting a package only if it sits on every path to the vulnerable version;
-- **diff**: exposure introduced and resolved between two lockfiles (our demo batch upgrade, led by axios 0.21 to 1.6, resolves 15 and introduces 28), with a CI exit code;
-- **check / why**: the pre-change blast radius of a package and why it is in a project;
-- **viz**: a self-contained interactive HTML graph;
-- **MCP server**: seven tools so Claude Code, Codex or Gemini CLI check blast radius before editing dependencies, with read-only Cypher enforced by Relate's read-only open.
+Blast parses real lockfiles (npm, uv, poetry, Cargo, pinned requirements) into a Relate graph, `(Project)-[:DIRECT]->(Package)-[:DEPENDS_ON]->(Package)<-[:AFFECTS]-(Advisory)`, and joins them with public OSV advisories. It does not try to out-detect `npm audit`, `pip-audit` or Dependabot (it uses the same public data). It keeps every project's graph in one Relate file, so the questions those tools cannot answer become Cypher queries:
+- **path explanation (`why`, `exposure`)**: the full chain per project, e.g. `legacy-build -> webpack-dev-server -> http-proxy-middleware -> micromatch -> snapdragon -> source-map-resolve -> decode-uri-component`, from variable-length Cypher paths walked backwards from the advisory;
+- **minimal upgrade set (`fix`)**: a greedy set cover over those paths where a package only counts if it sits on every path to the vulnerable version; bumping `webpack-dev-server` to 5.2.6 clears 46 exposures, four bumps clear 70 percent of all 202;
+- **cross-project shared exposure (`shared`)**: `lodash@4.17.15` is one node reached by two projects, so one upgrade fixes both (a per-project scanner reports it twice);
+- **what-if diff (`diff`)**: load a hypothetical lockfile into a throw-away in-memory Relate graph and compare exposure before merging; our demo batch upgrade resolves 15 advisories and introduces 28, with a CI exit code;
+- **interactive blast-radius view (`viz`)**: a self-contained offline HTML page with the vulnerable package in the centre, dependent chains fanning out ring by ring to the projects, a severity colour scale and click-to-show upgrade path;
+- **MCP server**: eight tools so Claude Code, Codex or Gemini CLI check blast radius before editing dependencies, with read-only Cypher enforced by Relate's read-only open.
+`blast cypher` prints every query Blast runs, and the README shows them.
 
 ### How we built it with Relate
-Single-file mode (`data/blast.rl`, committed and inspectable). Relate holds an exclusive lock per open store, so Blast opens the file per call (about 4 ms) with a short retry; several agent processes share one graph safely (tested with 4 concurrent writers). Cypher 25 features: variable-length paths, `nodes(path)`, `UNWIND ... MERGE` batch loads, range indexes, `OPTIONAL MATCH` with `collect`. Python binding `relate-db`, MCP Python SDK. No LLM and no API key are needed, so judges can run everything offline.
+Single-file mode (`data/blast.rl`, committed and inspectable). Relate holds an exclusive lock per open store, so Blast opens the file per call (about 4 ms) with a short retry; several agent processes share one graph safely (tested with 4 concurrent processes). Cypher 25 features: variable-length paths, `nodes(path)`, `UNWIND ... MERGE` batch loads, range indexes, `OPTIONAL MATCH` with `collect`. Python binding `relate-db`, MCP Python SDK. No LLM and no API key are needed, so judges can run everything offline.
 
 ### Challenges
 Relate's single-process model (solved with open-per-call locking); resolving npm's nested `node_modules` and uv's multi-version packages into correct dependency edges; making the fix plan honest (a node covers an exposure only if it is on every path).
 
 ### Accomplishments
-Real lockfiles generated with npm/uv/cargo, a real OSV snapshot, 20 passing tests, a rebuild-from-scratch command that reproduces the committed store, and an agent-ready MCP surface.
+Real lockfiles generated with npm/uv/cargo, a real OSV snapshot, 24 passing tests, a rebuild-from-scratch command that reproduces the committed store, and an agent-ready MCP surface.
 
 ### What we learned
 An embedded graph removes the usual friction: the whole analysis is one file that can be committed, diffed in CI and handed to an agent.
@@ -46,4 +47,4 @@ npm workspaces and peer deps, reachability-aware matching, SBOM (CycloneDX) impo
 - Project started 2026-11-29 (inside the contest period). No pre-existing code reused.
 
 ## Screenshots to upload
-`docs/viewer.png`, terminal capture of `blast fix`, and the MCP `check_blast_radius` call in Claude Code.
+`docs/shots/01-blast-radius.png`, `docs/shots/02-upgrade-path.png`, `docs/shots/03-shared-lodash.png`, terminal capture of `blast fix`, and the MCP `check_blast_radius` call in Claude Code.

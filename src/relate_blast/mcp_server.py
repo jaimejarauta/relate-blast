@@ -62,6 +62,11 @@ def make_server(db_path: str = DEFAULT_DB) -> FastMCP:
         return analysis.fix_plan(store, project, min_severity)
 
     @mcp.tool()
+    def shared_exposure() -> dict:
+        """Vulnerable package versions present in several projects at once: one upgrade fixes them everywhere."""
+        return _cap(analysis.shared_exposure(store))
+
+    @mcp.tool()
     def check_blast_radius(package: str, ecosystem: str | None = None) -> dict:
         """Before editing a dependency: advisories on `name` or `name@version`, who depends on it, and the version to move to.
 

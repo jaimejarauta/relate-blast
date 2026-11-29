@@ -21,6 +21,27 @@ RETURN pr.name AS project, a.id AS advisory, a.severity AS severity, a.summary A
 """
 
 
+WHY_CYPHER = f"""
+MATCH path = (v:Package)<-[:DEPENDS_ON*0..{MAX_DEPTH}]-(d:Package)<-[:DIRECT]-(pr:Project)
+WHERE v.name = $name AND ($ver = '' OR v.version = $ver) AND ($project IS NULL OR pr.name = $project)
+  AND all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name)
+RETURN pr.name AS project, v.id AS package, [n IN nodes(path) | coalesce(n.id, n.name)] AS rev
+"""
+
+CHECK_CYPHER = """
+MATCH (v:Package) WHERE v.name = $name AND ($ver = '' OR v.version = $ver) AND ($eco IS NULL OR v.ecosystem = $eco)
+OPTIONAL MATCH (a:Advisory)-[x:AFFECTS]->(v)
+RETURN v.id AS id, v.ecosystem AS ecosystem, v.version AS version,
+       collect(CASE WHEN a IS NULL THEN NULL ELSE {id: a.id, severity: a.severity, summary: a.summary, fixed: x.fixed} END) AS advisories
+ORDER BY id
+"""
+
+DEPENDENTS_CYPHER = f"""
+MATCH (v:Package {{id: $id}})<-[:DEPENDS_ON*1..{MAX_DEPTH}]-(u:Package)
+RETURN count(DISTINCT u) AS n
+"""
+
+
 def split_spec(spec: str) -> tuple[str, str]:
     """'name', 'name@1.2', '@scope/name', '@scope/name@1.2' -> (name, version or '')."""
     i = spec.rfind("@")
@@ -144,35 +165,17 @@ def why(store: Store, package: str, project: str | None = None) -> list[dict]:
 
 
 def _why_reverse(store: Store, name: str, ver: str, project: str | None) -> list[dict]:
-    rows = store.run(
-        f"""MATCH path = (v:Package)<-[:DEPENDS_ON*0..{MAX_DEPTH}]-(d:Package)<-[:DIRECT]-(pr:Project)
-            WHERE v.name = $name AND ($ver = '' OR v.version = $ver) AND ($project IS NULL OR pr.name = $project)
-              AND all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name)
-            RETURN pr.name AS project, v.id AS package, [n IN nodes(path) | coalesce(n.id, n.name)] AS rev""",
-        {"name": name, "ver": ver, "project": project},
-    )
+    rows = store.run(WHY_CYPHER, {"name": name, "ver": ver, "project": project})
     return [{"project": r["project"], "package": r["package"], "chain": list(reversed(r["rev"]))} for r in rows]
 
 
 def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> dict:
     """Pre-change check: what does ``name[@version]`` expose, and who depends on it?"""
     name, ver = split_spec(package)
-    pk = store.run(
-        "MATCH (v:Package) WHERE v.name = $name AND ($ver = '' OR v.version = $ver) "
-        "AND ($eco IS NULL OR v.ecosystem = $eco) "
-        "OPTIONAL MATCH (a:Advisory)-[x:AFFECTS]->(v) "
-        "RETURN v.id AS id, v.ecosystem AS ecosystem, v.version AS version, "
-        "collect(CASE WHEN a IS NULL THEN NULL ELSE {id: a.id, severity: a.severity, summary: a.summary, fixed: x.fixed} END) AS advisories "
-        "ORDER BY id",
-        {"name": name, "ver": ver, "eco": ecosystem},
-    )
+    pk = store.run(CHECK_CYPHER, {"name": name, "ver": ver, "eco": ecosystem})
     results = []
     for p in pk:
-        dependents = store.run(
-            f"""MATCH (v:Package {{id: $id}})<-[:DEPENDS_ON*1..{MAX_DEPTH}]-(u:Package)
-                RETURN count(DISTINCT u) AS n""",
-            {"id": p["id"]},
-        )[0]["n"]
+        dependents = store.run(DEPENDENTS_CYPHER, {"id": p["id"]})[0]["n"]
         projects = sorted({w["project"] for w in _why_reverse(store, name, p["version"], None) if w["package"] == p["id"]})
         advs = [a for a in p["advisories"] if a]
         advs.sort(key=lambda a: -sev_rank(a["severity"]))
@@ -188,3 +191,32 @@ def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> di
         )
     return {"query": package, "found": bool(results), "results": results}
 
+
+
+# One Relate aggregation: which vulnerable package versions are shared by several projects?
+SHARED_CYPHER = f"""
+MATCH path = (a:Advisory)-[x:AFFECTS]->(v:Package)<-[:DEPENDS_ON*0..{MAX_DEPTH}]-(d:Package)<-[:DIRECT]-(pr:Project)
+WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name)
+RETURN v.id AS package, collect(DISTINCT pr.name) AS projects, collect(DISTINCT a.id) AS advisories
+"""
+
+
+def shared_exposure(store: Store, min_projects: int = 2) -> list[dict]:
+    """Vulnerable package versions that sit in the graph of several projects at once (one upgrade, many fixes)."""
+    rows = store.run(SHARED_CYPHER)
+    out = [
+        {"package": r["package"], "projects": sorted(r["projects"]), "advisory_count": len(r["advisories"])}
+        for r in rows
+        if len(set(r["projects"])) >= min_projects
+    ]
+    out.sort(key=lambda e: (-len(e["projects"]), -e["advisory_count"], e["package"]))
+    return out
+
+
+QUERIES = {
+    "exposure / fix / viz (reverse path walk from each advisory)": EXPOSURE_CYPHER,
+    "shared (cross-project exposure)": SHARED_CYPHER,
+    "why (every chain to a package)": WHY_CYPHER,
+    "check (advisories on a package)": CHECK_CYPHER,
+    "check (transitive dependents)": DEPENDENTS_CYPHER,
+}

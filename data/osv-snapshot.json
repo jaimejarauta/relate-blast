@@ -55,6 +55,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-33896"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-2328-f5f3-gj25",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Forge has a basicConstraints bypass in its certificate chain verification (RFC 5280 violation)",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-27904"
    ],
    "ecosystem": "npm",
@@ -477,6 +494,57 @@
     "3.1.4",
     "3.1.5"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2024-29415"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-2p57-rm9w-gvfp",
+   "package": "ip",
+   "ranges": [
+    {
+     "introduced": "0",
+     "last_affected": "2.0.1"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "ip SSRF improper categorization in isPublic",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2022-24773"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-2r2c-g63r-vccr",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.3.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Improper Verification of Cryptographic Signature in `node-forge`",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-118776"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-2vgq-wchc-25w7",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "LOW",
+   "summary": "Forge: Incomplete PKCS#7 padding validation in AES/DES CBC and ECB decryption",
+   "versions": []
   },
   {
    "aliases": [
@@ -1220,6 +1288,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-118780"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-4487-j8r4-4g2f",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "LOW",
+   "summary": "Forge: verifyCertificateChain() removes trusted CA certificates with the same subject from the CA store",
+   "versions": []
+  },
+  {
+   "aliases": [
     "BIT-pillow-2024-28219",
     "CVE-2024-28219",
     "PYSEC-2026-1793"
@@ -1636,6 +1721,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-118775"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-4642-5mcj-2rqw",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "LOW",
+   "summary": "Forge: ASN.1 OID first arc truncation in asn1.oidToDer",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2025-58754"
    ],
    "ecosystem": "npm",
@@ -1797,6 +1899,23 @@
   },
   {
    "aliases": [
+    "CVE-2025-30359"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-4v9v-hfq4-rm2v",
+   "package": "webpack-dev-server",
+   "ranges": [
+    {
+     "fixed": "5.2.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "webpack-dev-server users' source code may be stolen when they access a malicious web site",
+   "versions": []
+  },
+  {
+   "aliases": [
     "BIT-pillow-2026-55798",
     "CVE-2026-55798",
     "PYSEC-2026-2257"
@@ -1923,6 +2042,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-118778"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-525v-9gp9-w22h",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Forge: TLS client crash when the server sends no certificate",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-59869"
    ],
    "ecosystem": "npm",
@@ -1936,6 +2072,23 @@
    ],
    "severity": "HIGH",
    "summary": "js-yaml: YAML merge-key chains can force quadratic CPU consumption",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2025-66031"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-554w-wpv2-vw27",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.3.2",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "node-forge has ASN.1 Unbounded Recursion",
    "versions": []
   },
   {
@@ -2098,6 +2251,57 @@
    "versions": []
   },
   {
+   "aliases": [
+    "CVE-2026-119186"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-5cwg-6vw7-rj6p",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Forge: AES-GCM authentication bypass via unvalidated tagLength option",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2025-12816"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-5gfm-wpxj-wjgq",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.3.2",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "node-forge has an Interpretation Conflict vulnerability via its ASN.1 Validator Desynchronization",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-33891"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-5m6q-g25r-mvwx",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Forge has Denial of Service via Infinite Loop in BigInteger.modInverse() with Zero Input",
+   "versions": []
+  },
+  {
    "aliases": [],
    "ecosystem": "npm",
    "id": "GHSA-5p4m-2wfm-xmqj",
@@ -2110,6 +2314,38 @@
    ],
    "severity": "HIGH",
    "summary": "JS-YAML: Quadratic CPU consumption in !!omap resolution (3.x and 4.x) \u2014 CVE-2026-59870 fix not backported",
+   "versions": []
+  },
+  {
+   "aliases": [],
+   "ecosystem": "npm",
+   "id": "GHSA-5rrq-pxf6-6jx5",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.0.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "LOW",
+   "summary": "Prototype Pollution in node-forge debug API.",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-119190"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-5x38-2vff-x55p",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Forge: X.509 basicConstraints bypass in verifyCertificateChain() via deprecated extension OIDs 2.5.29.10 and 2.5.29.13",
    "versions": []
   },
   {
@@ -2560,6 +2796,40 @@
   },
   {
    "aliases": [
+    "CVE-2026-55602"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-64mm-vxmg-q3vj",
+   "package": "http-proxy-middleware",
+   "ranges": [
+    {
+     "fixed": "3.0.6",
+     "introduced": "3.0.0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "http-proxy-middleware `router` host+path substring matching allows Host-header-driven backend routing bypass",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2025-66030"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-65ch-62r8-g69g",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.3.2",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "node-forge is vulnerable to ASN.1 OID Integer Truncation",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-45409",
     "PYSEC-2026-215"
    ],
@@ -2651,6 +2921,23 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2026-125335"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-6889-vf6x-f3g5",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.3",
+     "introduced": "0"
+    }
+   ],
+   "severity": "LOW",
+   "summary": "Forge: Ed25519 signature verification accepts small-order public keys",
+   "versions": []
   },
   {
    "aliases": [
@@ -2753,6 +3040,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-125333"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-6cv4-p8m7-4r25",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.3",
+     "introduced": "0.1.2"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Forge: ReDoS in forge.http response header and cookie trimming",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-110816"
    ],
    "ecosystem": "npm",
@@ -2766,6 +3070,23 @@
    ],
    "severity": "MODERATE",
    "summary": "qs : qs.stringify with arrayFormat 'comma' throws an uncaught TypeError on array elements carrying a non-callable own toString (DoS)",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-119192"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-6qrw-m8cv-hcxf",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Forge: RSA PKCS#1 v1.5 signature forgery via non-canonical DigestInfo encoding",
    "versions": []
   },
   {
@@ -2913,6 +3234,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-118777"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-6wvx-3r32-xmcg",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Forge: Prototype Pollution in forge.http cookie handling via a malicious Set-Cookie",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-24001"
    ],
    "ecosystem": "npm",
@@ -2991,6 +3329,23 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2026-6402"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-79cf-xcqc-c78w",
+   "package": "webpack-dev-server",
+   "ranges": [
+    {
+     "fixed": "5.2.4",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "webpack-dev-server vulnerable to cross-origin source code exposure on non-HTTPS origins",
+   "versions": []
   },
   {
    "aliases": [
@@ -3151,6 +3506,40 @@
    ],
    "severity": "HIGH",
    "summary": "minimatch has ReDoS: matchOne() combinatorial backtracking via multiple non-adjacent GLOBSTAR segments",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-118779"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-7wch-p9px-956x",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Forge: Regular expression denial of service in PEM decoding (pem.decode)",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-85393"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-86w9-cpqp-85rv",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "introduced": "0",
+     "last_affected": "1.4.0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "node-forge RSA PKCS#1 v1.5 signature verification accepts extra nested DigestAlgorithm elements",
    "versions": []
   },
   {
@@ -3371,6 +3760,23 @@
    ],
    "severity": "HIGH",
    "summary": "jsonwebtoken unrestricted key type could lead to legacy keys usage ",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2022-0122"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-8fr3-hfg3-gpgp",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.0.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Open Redirect in node-forge",
    "versions": []
   },
   {
@@ -3631,6 +4037,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-119188"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-8hrf-8g6f-7xwp",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Forge: Denial of service in TLS record processing via a record interleaved with a fragmented handshake message",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2020-14343",
     "PYSEC-2021-142"
    ],
@@ -3805,6 +4228,23 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2024-4067"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-952p-6rrq-rcjv",
+   "package": "micromatch",
+   "ranges": [
+    {
+     "fixed": "4.0.8",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Regular Expression Denial of Service (ReDoS) in micromatch",
+   "versions": []
   },
   {
    "aliases": [
@@ -4125,6 +4565,23 @@
   },
   {
    "aliases": [
+    "CVE-2025-30360"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-9jgg-88mc-972h",
+   "package": "webpack-dev-server",
+   "ranges": [
+    {
+     "fixed": "5.2.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "webpack-dev-server users' source code may be stolen when they access a malicious web site with non-Chromium based browser",
+   "versions": []
+  },
+  {
+   "aliases": [
     "BIT-pillow-2026-96644",
     "CVE-2026-96644",
     "PYSEC-2026-4343"
@@ -4249,6 +4706,23 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2026-118774"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-9wg5-mj3p-v49q",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "LOW",
+   "summary": "Forge: Certificate signature verified with the issuer's RSA signature scheme",
+   "versions": []
   },
   {
    "aliases": [
@@ -4472,6 +4946,40 @@
   },
   {
    "aliases": [
+    "CVE-2024-21536"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-c7qv-q95q-8v27",
+   "package": "http-proxy-middleware",
+   "ranges": [
+    {
+     "fixed": "2.0.7",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Denial of service in http-proxy-middleware",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2022-24771"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-cfm4-qjh2-4765",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.3.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Improper Verification of Cryptographic Signature in node-forge",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2024-43800"
    ],
    "ecosystem": "npm",
@@ -4571,6 +5079,23 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2026-14620"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-f5vj-f2hx-8m93",
+   "package": "webpack-dev-server",
+   "ranges": [
+    {
+     "fixed": "5.2.6",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "webpack-dev-server vulnerable to cross-site request forgery via internal developer endpoints",
+   "versions": []
   },
   {
    "aliases": [
@@ -5001,6 +5526,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-76844"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-g84c-rxfj-3j2c",
+   "package": "webpack-dev-middleware",
+   "ranges": [
+    {
+     "fixed": "8.3.0",
+     "introduced": "8.0.0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "webpack-dev-middleware vulnerable to Path Traversal via non-slash-terminated publicPath",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-25645",
     "PYSEC-2026-2275"
    ],
@@ -5176,6 +5718,21 @@
    ]
   },
   {
+   "aliases": [],
+   "ecosystem": "npm",
+   "id": "GHSA-gf8q-jrpm-jvxq",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.0.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "LOW",
+   "summary": "URL parsing in node-forge could lead to undesired behavior.",
+   "versions": []
+  },
+  {
    "aliases": [
     "BIT-pillow-2026-112892",
     "CVE-2026-112892"
@@ -5327,6 +5884,23 @@
   },
   {
    "aliases": [
+    "CVE-2024-4068"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-grv7-fg5c-xmjg",
+   "package": "braces",
+   "ranges": [
+    {
+     "fixed": "3.0.3",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Uncontrolled resource consumption in braces",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2017-16137"
    ],
    "ecosystem": "npm",
@@ -5344,6 +5918,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-119189"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-h46v-rmh6-fq4f",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Forge: X.509 pathLenConstraint not enforced by verifyCertificateChain() for CA certificates without keyUsage",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-53550"
    ],
    "ecosystem": "npm",
@@ -5357,6 +5948,23 @@
    ],
    "severity": "MODERATE",
    "summary": "JS-YAML: Quadratic-complexity DoS in merge key handling via repeated aliases",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-118781"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-h6cr-wjv9-3cpp",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "LOW",
+   "summary": "Forge: Denial of Service via infinite loop in BigInteger.modInverse() with negative input (incomplete fix of CVE-2026-33891)",
    "versions": []
   },
   {
@@ -5511,6 +6119,23 @@
    ],
    "severity": "MODERATE",
    "summary": "jsonwebtoken's insecure implementation of key retrieval function could lead to Forgeable Public/Private Tokens from RSA to HMAC",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-119187"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-hqq3-7jhf-c5jx",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Forge: Denial of service in TLS record processing via call stack exhaustion",
    "versions": []
   },
   {
@@ -5785,6 +6410,40 @@
   },
   {
    "aliases": [
+    "CVE-2026-125334"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-j8rw-jp99-435v",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.3",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Forge: TLS client crash on a handshake record received without a session",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-118782"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-jc66-7q78-782g",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Forge: PKCS#12 MAC forgery and constant-key PBE via zero iteration count",
+   "versions": []
+  },
+  {
+   "aliases": [
     "BIT-pillow-2026-112894",
     "CVE-2026-112894"
    ],
@@ -5986,6 +6645,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-14631"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-m28w-2pqf-7qgj",
+   "package": "webpack-dev-server",
+   "ranges": [
+    {
+     "fixed": "5.2.6",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "webpack-dev-server vulnerable to denial of service via a malformed Host or Origin header",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2023-30861",
     "PYSEC-2023-62"
    ],
@@ -6111,6 +6787,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-54490"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-mp7j-qc5w-4988",
+   "package": "websocket-driver",
+   "ranges": [
+    {
+     "fixed": "0.7.5",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "websocket-driver: Resource limit bypass via message compression",
+   "versions": []
+  },
+  {
+   "aliases": [
     "BIT-pillow-2026-96640",
     "CVE-2026-96640"
    ],
@@ -6176,6 +6869,23 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2026-9595"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-mx8g-39q3-5c79",
+   "package": "webpack-dev-server",
+   "ranges": [
+    {
+     "fixed": "5.2.5",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "webpack-dev-server vulnerable to HMR WebSocket interception via permissive user proxies",
+   "versions": []
   },
   {
    "aliases": [
@@ -6729,6 +7439,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-33894"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-ppp5-5v6c-4jwp",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Forge has signature forgery in RSA-PKCS due to ASN.1 extra field  ",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2025-50181",
     "PYSEC-2026-1999"
    ],
@@ -6933,6 +7660,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-33895"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-q67f-28xg-22rw",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Forge has signature forgery in Ed25519 due to missing S > L check",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-8723"
    ],
    "ecosystem": "npm",
@@ -7045,6 +7789,23 @@
     "2.6.2",
     "2.6.3"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2026-118664"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-qr28-fpjm-wq7f",
+   "package": "decode-uri-component",
+   "ranges": [
+    {
+     "fixed": "0.5.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "decode-uri-component vulnerable to denial of service via quadratic replacement of percent-encoded runs",
+   "versions": []
   },
   {
    "aliases": [
@@ -7227,6 +7988,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-119191"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-rhr8-3pm8-cq29",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Forge: ASN.1 resource exhaustion via BIT STRING decoding in asn1.fromDer",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2024-52798"
    ],
    "ecosystem": "npm",
@@ -7274,6 +8052,23 @@
    ],
    "severity": "LOW",
    "summary": "body-parser vulnerable to denial of service when invalid limit value silently disables size enforcement",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-45822"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-vcc3-ghjq-m6fr",
+   "package": "decode-uri-component",
+   "ranges": [
+    {
+     "fixed": "0.5.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "decode-uri-component: Denial of service via exponential decoding of malformed percent-encoded input",
    "versions": []
   },
   {
@@ -7548,6 +8343,41 @@
   },
   {
    "aliases": [
+    "CVE-2026-125332"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-w4xr-hqv8-ch44",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.4.3",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Forge: TLS client crash on an unsupported ServerHello compression method",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-41907",
+    "CVE-2026-41988"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-w5hq-g745-h8pq",
+   "package": "uuid",
+   "ranges": [
+    {
+     "fixed": "11.1.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "uuid: Missing buffer bounds check in v3/v5/v6 when buf is provided",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-2391"
    ],
    "ecosystem": "npm",
@@ -7710,6 +8540,23 @@
    ],
    "severity": "MODERATE",
    "summary": "Axios Cross-Site Request Forgery Vulnerability",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2021-23424"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-whgm-jr23-g3j9",
+   "package": "ansi-html",
+   "ranges": [
+    {
+     "fixed": "0.0.8",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Uncontrolled Resource Consumption in ansi-html",
    "versions": []
   },
   {
@@ -7962,6 +8809,40 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2024-29180"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-wr3j-pwj9-hqq6",
+   "package": "webpack-dev-middleware",
+   "ranges": [
+    {
+     "fixed": "7.1.0",
+     "introduced": "7.0.0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Path traversal in webpack-dev-middleware",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2022-24772"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-x4jg-mjrx-434g",
+   "package": "node-forge",
+   "ranges": [
+    {
+     "fixed": "1.3.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Improper Verification of Cryptographic Signature in node-forge",
+   "versions": []
   },
   {
    "aliases": [
@@ -8358,6 +9239,23 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2026-54466"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-xv26-6w52-cph6",
+   "package": "websocket-driver",
+   "ranges": [
+    {
+     "fixed": "0.7.5",
+     "introduced": "0"
+    }
+   ],
+   "severity": "CRITICAL",
+   "summary": "websocket-driver: Message corruption via abuse of protocol length headers",
+   "versions": []
   },
   {
    "aliases": [
