@@ -93,6 +93,8 @@ def load_records(store: Store, records: list[dict]) -> int:
     for r in records:  # validate BEFORE deleting the existing feed (writes autocommit)
         if not all(isinstance(r.get(k), str) and r[k] for k in ("id", "ecosystem", "package", "severity")):
             raise ValueError(f"invalid advisory record, feed left unchanged: {str(r)[:120]}")
+        if not (isinstance(r.get("ranges"), list) and all(isinstance(x, dict) for x in r["ranges"]) and isinstance(r.get("versions", []), list)):
+            raise ValueError(f"invalid ranges/versions in {r['id']}, feed left unchanged")
     rows = [
         {
             "id": r["id"],

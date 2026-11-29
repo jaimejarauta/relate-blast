@@ -146,9 +146,8 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
             leaf_fix[pkg] = safe
             if why_:
                 reopen[pkg] = why_
-    # A vulnerable package with no known-safe version cannot resolve its own exposures by upgrading:
-    # those items are not coverable by it (they stay "uncovered" unless a parent drops the package).
-    # (a node with no safe target covers nothing at all: no actionable upgrade exists for it)
+    # A node whose own vulnerable version has no known-safe release offers no upgrade, so it covers nothing;
+    # its exposures stay "uncovered" unless a parent drops it.
     covers = {n: s for n, s in covers.items() if s and leaf_fix.get(n, "ok") is not None}
     direct_ids = {r["direct"] for r in rows}
     remaining = set(chains)
@@ -157,10 +156,7 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
         def score(node):
             got = covers[node] & remaining
             w = sum(1 + sev_rank(meta[k]["severity"]) for k in got)
-            # a vulnerable package with no known-safe version cannot fix anything by upgrading:
-            # rank it after every actionable node so it never hides a parent upgrade
-            actionable = not (node in leaf_fix and leaf_fix[node] is None)
-            return (actionable, w, len(got), node in leaf_fix, node in direct_ids, node)
+            return (w, len(got), node in leaf_fix, node in direct_ids, node)
         if not covers:
             break
         best = max(covers, key=score)

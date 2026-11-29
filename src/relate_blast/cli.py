@@ -59,7 +59,12 @@ def cmd_exposure(a, store):
         print(json.dumps(rows, indent=1))
         return
     if not rows:
-        print("no known exposure")
+        if not advisories.export_records(store):
+            print("no advisory feed loaded: run `blast advisories load` or `blast advisories sync`")
+        elif a.project and a.project not in {p["n"] for p in store.run("MATCH (p:Project) RETURN p.name AS n")}:
+            print(f"unknown project {clean(a.project)!r}: run `blast stats` or `blast scan` first")
+        else:
+            print("no known exposure")
         return
     for r in rows[: a.limit]:
         fix = f"fixed in {r['fixed']} (check later versions)" if r["fixed"] else "no fix released"
@@ -94,7 +99,7 @@ def cmd_fix(a, store):
             parts.append(f"{s['no_fix']} no fix available")
         print(f"{i:>2}. {short(s['package'])}{to}  [{s['role']}]  potentially covers {s['own'] + s['downstream']} [{', '.join(parts)}] ({s['worst']}) in {clean(', '.join(s['projects']))}  | cumulative {done}/{plan['exposed_items']}")
         if s["reopened_by"]:
-            print(f"      note: {clean(', '.join(s['reopened_by']))} reopen(s) lower versions; target raised to the first version no known advisory covers" if s["upgrade_to"] else f"      note: {clean(', '.join(s['reopened_by']))} affect every candidate; no safe version known")
+            print(f"      note: {clean(', '.join(s['reopened_by']))} also affect(s) lower versions; target raised to the first version no known advisory covers" if s["upgrade_to"] else f"      note: {clean(', '.join(s['reopened_by']))} affect every candidate; no safe version known")
     if plan["uncovered"]:
         print(f"\n{plan['uncovered']} exposures are NOT covered by any step (no safe version known for the vulnerable package, and no parent upgrade removes it).")
     if plan["no_fix_items"]:
@@ -163,6 +168,8 @@ def cmd_diff(a, store):
     gone = [before[k] for k in before if k not in after]
     print(f"{a.old} -> {a.new}")
     print(f"  introduced: {len(new)}   resolved: {len(gone)}   unchanged: {len(set(before) & set(after))}")
+    if len(new) > 20:
+        print(f"  showing 20 of {len(new)} introduced exposures")
     for r in sorted(new, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
         print(c("  + ", "31") + f"{clean(r['severity']):<8} {clean(r['advisory'])}  via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
     for r in sorted(gone, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:

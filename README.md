@@ -1,8 +1,6 @@
 # Blast
 
-Blast loads the lockfiles of all your projects into one [Relate](https://relatedb.ai) graph (Neo4j's embedded graph database), joins them with public OSV advisories, and answers three questions per vulnerable package: through which chain are we exposed, which few upgrades cover the most exposure across projects, and does a proposed lockfile change make things worse. It ships as a CLI, a self-contained HTML viewer and a read-only MCP server so a coding agent can ask before it edits a lockfile.
-
-Viewer design: a flat, dark terminal-style page. Severity is the only colour; everything else is grey on ink.
+Blast loads the lockfiles of all your projects into one [Relate](https://relatedb.ai) graph (Neo4j's embedded graph database), joins them with public OSV advisories, and answers three questions per vulnerable package: through which chain are we exposed, which few upgrades cover the most exposure across projects, and does a proposed lockfile change make things worse. It ships as a CLI, a self-contained HTML viewer and an MCP server (read-only Cypher plus a scan tool) so a coding agent can ask before it edits a lockfile.
 
 ![Blast radius view: vulnerable package in the centre, dependent chains fanning out to the project](docs/shots/02-upgrade-path.png)
 
@@ -18,7 +16,7 @@ blast fix --limit 4                    # 2. greedy upgrade plan; steps 3 and 4 (
 blast why decode-uri-component         # 3. the five-hop chain a scanner reports as one line
 blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # 4. what-if
 blast viz -o blast.html && open blast.html     # 5. the interactive blast-radius graph (use xdg-open on Linux)
-blast cypher                           # every Cypher query Blast runs in Relate
+blast cypher                           # the built-in analysis queries
 ```
 
 In the viewer: pick a vulnerable package in the chips (top), click a project to light up its chain and get the upgrade path. `docs/blast-demo.html` is a prebuilt copy, open it directly. Rebuild the store from the bundled lockfiles and advisory snapshot any time with `rm data/blast.rl && blast demo`.
@@ -176,12 +174,12 @@ So the agent knows, before it edits `package-lock.json`, that the bump touches t
 ## Tests
 
 ```bash
-pip install -e '.[dev]' && pytest -q      # 34 tests: parsers on real lockfiles, version ranges, path/diamond logic, fix plan, diff, shared exposure, viewer data and offline check, reopened-advisory target versions, no-fix reporting, MCP read-only guard, 4 concurrent processes on one store
+pip install -e '.[dev]' && pytest -q      # tests: parsers on real lockfiles, version ranges, path/diamond logic, fix plan, diff, shared exposure, viewer data and offline check, reopened-advisory target versions, no-fix reporting, MCP read-only guard, 4 concurrent processes on one store
 ```
 
 ## Limits (honest list)
 
-- Version comparison is a compact comparator, not a full semver/PEP 440 implementation (pre-release edge cases may differ). Peer dependencies and npm workspaces are ignored; `package-lock.json` v1 is unsupported.
+- Version comparison is a compact comparator, not a full semver/PEP 440 implementation (pre-release edge cases may differ). npm workspaces are ignored (peer dependencies are followed); `package-lock.json` v1 is unsupported.
 - Poetry edges link to every locked version of a dependency name (constraints are not evaluated); Cargo identity ignores the registry/git source. Chains deeper than 64 edges are not followed. Writes are not wrapped in one explicit transaction (one write session per command).
 - Advisories are matched by package version only, not by reachability of the vulnerable function, so "exposed" means "a vulnerable version is in the dependency graph".
 - The fix plan is a greedy heuristic, not an optimal or minimal set. Steps report `own` exposures (a released fix exists), `downstream` ones (they depend on the new release actually dropping the vulnerable child, which Blast does not verify) and `no fix available` ones (no released fix: upgrading that package cannot resolve them). Target versions are checked against every known advisory of the package, but only against advisories in the loaded feed; a newer advisory can reopen a version later.

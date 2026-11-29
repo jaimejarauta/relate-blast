@@ -2,7 +2,7 @@
 
 **Project title:** Blast
 
-**Tagline (short):** Every lockfile you own in one graph: see the chains you are exposed through, which few upgrades cover the most, and what a change would break.
+**Tagline (short):** Trace vulnerable dependencies across all your projects and compare advisory exposure before merging a lockfile change.
 
 **Challenge / category:** none (open-ended; "Context, connected")
 
@@ -32,13 +32,13 @@ Single-file mode (`data/blast.rl`, committed and inspectable). Relate holds an e
 Relate's single-process model (solved with open-per-call locking); resolving npm's nested `node_modules` and uv's multi-version packages into correct dependency edges; making the fix plan honest (a node covers an exposure only if it is on every path; advisories with no released fix are reported separately; a recommended version is rechecked because an advisory can reopen it).
 
 ### Accomplishments
-Real lockfiles (no application code) generated with npm/uv/cargo for five demo projects, a real OSV snapshot, 34 passing tests, a rebuild-from-scratch command that reproduces the committed store, and an agent-ready MCP surface.
+Real lockfiles (no application code) generated with npm/uv/cargo for five demo projects, a real OSV snapshot, passing tests, a rebuild-from-scratch command that reproduces the committed store, and an agent-ready MCP surface.
 
 ### What we learned
 An embedded graph removes the usual friction: the whole analysis is one file that can be committed, diffed in CI and handed to an agent.
 
 ### What's next
-npm workspaces and peer deps, reachability-aware matching, SBOM (CycloneDX) import, a GitHub Action around `blast diff --fail-on-new`.
+npm workspaces, reachability-aware matching, SBOM (CycloneDX) import, a GitHub Action around `blast diff --fail-on-new`.
 
 ## Relate capabilities / third-party / AI tools statement (required)
 - Relate capabilities: embedded Python binding (`relate-db` 1.4.0), single-file store, Relate's Cypher engine (variable-length paths, UNWIND/MERGE, indexes), read-only open. Relate's own MCP server is not used; Blast ships its own domain-specific MCP server on top.
