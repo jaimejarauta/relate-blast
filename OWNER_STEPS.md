@@ -7,8 +7,8 @@ Deadline: Friday 2026-12-11 18:00 PST = Saturday 2026-12-12 03:00 Madrid. Aim to
 3. Check the numbers in the narration against your machine: in the repo run `rm data/blast.rl && blast demo && blast fix --limit 4 && blast diff examples/webshop/package-lock.json examples/webshop-next/package-lock.json`. If counts differ from `docs/VIDEO_SCRIPT.md`, edit the script.
 4. Create the public GitHub repo and push (from this folder, with `gh auth status` logged in as you):
    `gh repo create relate-blast --public --source /Users/jaimejarauta/Desktop/Others/Kaggle/relate-hackathon.nosync --push`
-   (add `--remote origin` if gh asks). If the name `relate-blast` is taken, use `relate-<other-name>` and update the clone URL in `README.md` and `docs/DEVPOST_SUBMISSION.md` (`<you>`).
-5. Replace the `<you>` placeholder in `README.md` (clone URL) with your GitHub username, commit and push.
+   (add `--remote origin` if gh asks). If the name `relate-blast` is taken, use `relate-<other-name>` and update the clone URL in `README.md` and `docs/DEVPOST_SUBMISSION.md` (`jaimejarauta`).
+5. Replace the `jaimejarauta` placeholder in `README.md` (clone URL) with your GitHub username, commit and push.
 6. Add the required topic tag: open https://github.com/<your-user>/relate-blast , click the gear icon next to **About**, under **Topics** type `relate` and press Enter, also add `relate-neo4j-hackathon`, click **Save changes**. The repo must stay public and tagged until Dec 17.
 7. Record the video (max 2:00) following `docs/VIDEO_SCRIPT.md`: QuickTime Player > File > **New Screen Recording**, narrate with your own voice. Upload to YouTube as **Public** or **Unlisted** (https://studio.youtube.com , **Create** > **Upload videos**), no login needed to view.
 8. Verify on a clean clone: `git clone https://github.com/<your-user>/relate-blast /tmp/rb && cd /tmp/rb && python3 -m venv .venv && . .venv/bin/activate && pip install -e . && blast exposure --limit 5`.

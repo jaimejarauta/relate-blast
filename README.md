@@ -27,7 +27,7 @@ What connects to what:
 ## Quickstart (clean machine: Python 3.11+, no other dependencies)
 
 ```bash
-git clone https://github.com/<you>/relate-blast && cd relate-blast
+git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 
