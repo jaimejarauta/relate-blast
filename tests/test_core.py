@@ -172,8 +172,7 @@ def test_fix_plan_no_target_when_an_advisory_is_unfixed(tiny):
         {"id": "A", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0", "fixed": "2.0.0"}], "versions": []},
         {"id": "B", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0"}], "versions": []},
     ])
-    step = analysis.fix_plan(tiny)["steps"][0]
-    assert step["upgrade_to"] is None and analysis.blast_radius(tiny, "c")["results"][0]["fix_to"] is None
+    assert analysis.fix_plan(tiny)["uncovered"] == 2 and analysis.blast_radius(tiny, "c")["results"][0]["fix_to"] is None
 
 
 def test_version_edge_cases():
@@ -290,8 +289,8 @@ def test_fix_target_flagged_when_every_version_is_reopened(tiny):
         {"id": "A", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0", "fixed": "1.2.0"}], "versions": []},
         {"id": "B", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "1.2.0"}], "versions": []},
     ])
-    step = analysis.fix_plan(tiny)["steps"][0]
-    assert step["upgrade_to"] is None and "B" in step["reopened_by"]
+    plan = analysis.fix_plan(tiny)
+    assert plan["steps"] == [] and plan["uncovered"] == 1  # nothing is known safe: not counted as covered
 
 
 def test_no_fix_available_is_reported_separately_from_own(tiny):
@@ -300,8 +299,7 @@ def test_no_fix_available_is_reported_separately_from_own(tiny):
         {"id": "B", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0"}], "versions": []},
     ])
     plan = analysis.fix_plan(tiny)
-    step = plan["steps"][0]
-    assert (step["own"], step["no_fix"]) == (1, 1)
+    assert plan["steps"] == [] and plan["uncovered"] == 2  # no safe target: neither item is covered
     assert plan["no_fix_items"] == 1
 
 
@@ -398,3 +396,50 @@ def test_dedupe_unions_ranges():
     b = {**a, "id": "CVE-1", "aliases": [], "ranges": [{"introduced": "2.0.0", "fixed": "2.1.0"}]}
     (m,) = advisories.dedupe([a, b])
     assert len(m["ranges"]) == 2
+
+
+def test_cli_escapes_terminal_control_codes():
+    from relate_blast.cli import clean
+
+    assert "\x1b" not in clean("evil\x1b[2Jtext\x07") and clean("ok text") == "ok text"
+
+
+def test_rustsec_informational_is_skipped():
+    v = {"id": "RUSTSEC-1", "database_specific": {"informational": "unmaintained"}, "affected": [{"package": {"ecosystem": "crates.io", "name": "x"}, "ranges": []}]}
+    assert advisories.normalize(v) == []
+
+
+def test_same_dir_name_projects_stay_separate(tmp_path):
+    import shutil
+
+    for d in ("a/api", "b/api"):
+        (tmp_path / d).mkdir(parents=True)
+    shutil.copy("examples/cli-tool/Cargo.lock", tmp_path / "a/api/Cargo.lock")
+    shutil.copy("examples/cli-tool/Cargo.lock", tmp_path / "b/api/Cargo.lock")
+    s = Store(":memory:")
+    ingest.scan_paths(s, [str(tmp_path / "a/api")])
+    ingest.scan_paths(s, [str(tmp_path / "b/api")])
+    names = {r["n"] for r in s.run("MATCH (p:Project) RETURN p.name AS n")}
+    assert len(names) == 2 and all(n.startswith("api-") or n == "api" for n in names)
+    ingest.scan_paths(s, [str(tmp_path / "b/api")])  # rescanning replaces, does not add a third
+    assert len({r["n"] for r in s.run("MATCH (p:Project) RETURN p.name AS n")}) == 2
+
+
+def test_npm_duplicate_copies_do_not_blame_wrong_parent(tmp_path):
+    lock = {"lockfileVersion": 3, "packages": {
+        "": {"dependencies": {"a": "1", "b": "1"}},
+        "node_modules/a": {"version": "1.0.0", "dependencies": {"shared": "1"}},
+        "node_modules/a/node_modules/shared": {"version": "1.0.0", "dependencies": {"leaf": "1"}},
+        "node_modules/a/node_modules/leaf": {"version": "1.0.0"},
+        "node_modules/b": {"version": "1.0.0", "dependencies": {"shared": "1"}},
+        "node_modules/b/node_modules/shared": {"version": "1.0.0", "dependencies": {"leaf": "1"}},
+        "node_modules/b/node_modules/leaf": {"version": "2.0.0"},
+    }}
+    d = tmp_path / "proj"
+    d.mkdir()
+    (d / "package-lock.json").write_text(json.dumps(lock))
+    s = Store(":memory:")
+    ingest.scan_paths(s, [str(d)])
+    advisories.load_records(s, [{"id": "L", "aliases": [], "ecosystem": "npm", "package": "leaf", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0", "fixed": "2.0.0"}], "versions": []}])
+    rows = analysis.exposure(s)
+    assert rows and all("npm:a@1.0.0" in r["chain"] for r in rows)  # only a's copy reaches leaf 1.0.0, b resolves the clean 2.0.0

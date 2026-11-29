@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 import time
 
 from . import advisories
@@ -16,22 +18,44 @@ def _chunks(rows: list, n: int = BATCH):
         yield rows[i : i + n]
 
 
+def _disambiguate(db, locks: list[Lock]) -> None:
+    """Directory-derived project names must not merge different directories (two ``api/`` repos).
+
+    A colliding name gets a short hash of its directory appended; explicit --name is never changed.
+    """
+    dirs_of = lambda lk: os.path.dirname(os.path.abspath(lk.lockfile))
+    stored = {r["n"]: set(r["d"] or []) for r in db.execute("MATCH (p:Project) RETURN p.name AS n, p.dirs AS d")}
+    by_name: dict[str, set[str]] = {}
+    for lk in locks:
+        if lk.auto_name:
+            by_name.setdefault(lk.project, set()).add(dirs_of(lk))
+    for lk in locks:
+        if not lk.auto_name:
+            continue
+        d = dirs_of(lk)
+        clash = len(by_name[lk.project]) > 1 or (stored.get(lk.project) and d not in stored[lk.project])
+        if clash:
+            lk.project = f"{lk.project}-{hashlib.sha1(d.encode()).hexdigest()[:6]}"
+
+
+
 def ingest(store: Store, locks: list[Lock]) -> dict:
     """Replace each named project with the given lockfile(s), then relink advisories."""
     with store.session(write=True) as db:
+        _disambiguate(db, locks)
         for name in {lk.project for lk in locks}:
             db.execute(
                 "MATCH (p:Project {name: $n}) OPTIONAL MATCH (p)-[r:DIRECT]->() DELETE r", {"n": name}
             )
             db.execute("MATCH ()-[r:DEPENDS_ON {project: $n}]->() DELETE r", {"n": name})
             db.execute(
-                "MERGE (p:Project {name: $n}) SET p.scanned_at = $t, p.lockfiles = []",
+                "MERGE (p:Project {name: $n}) SET p.scanned_at = $t, p.lockfiles = [], p.dirs = []",
                 {"n": name, "t": int(time.time())},
             )
         for lk in locks:
             db.execute(
-                "MATCH (p:Project {name: $n}) SET p.lockfiles = p.lockfiles + [$f]",
-                {"n": lk.project, "f": lk.lockfile},
+                "MATCH (p:Project {name: $n}) SET p.lockfiles = p.lockfiles + [$f], p.dirs = p.dirs + [$d]",
+                {"n": lk.project, "f": lk.lockfile, "d": os.path.dirname(os.path.abspath(lk.lockfile))},
             )
             pk = [
                 {"id": i, "name": n, "version": v, "eco": lk.ecosystem} for i, (n, v) in lk.packages.items()

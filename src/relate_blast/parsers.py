@@ -27,6 +27,7 @@ class Lock:
     packages: dict[str, tuple[str, str]] = field(default_factory=dict)  # id -> (name, version)
     edges: set[tuple[str, str]] = field(default_factory=set)
     direct: dict[str, bool] = field(default_factory=dict)  # id -> is_dev
+    auto_name: bool = False  # project name derived from the directory (may collide: ingest disambiguates)
 
 
 def pid(eco: str, name: str, version: str) -> str:
@@ -50,22 +51,53 @@ def parse_npm(path: str, project: str) -> Lock:
         raise ValueError(f"{path}: lockfileVersion 1 is not supported (use npm >= 7)")
     lock = Lock(project, "npm", path)
     ids: dict[str, str] = {}
+    nv: dict[str, tuple[str, str]] = {}
     for key, meta in pk.items():
         if key == "" or meta.get("link") or "version" not in meta:
             continue
-        name = meta.get("name") or key.rsplit("node_modules/", 1)[-1]
-        ids[key] = _add(lock, name, meta["version"])
+        nv[key] = (meta.get("name") or key.rsplit("node_modules/", 1)[-1], meta["version"])
 
-    def resolve(frm: str, dep: str) -> str | None:
+    def resolve_key(frm: str, dep: str) -> str | None:
         base = frm
         while True:
             cand = f"{base}/node_modules/{dep}" if base else f"node_modules/{dep}"
-            if cand in ids:
-                return ids[cand]
+            if cand in nv:
+                return cand
             if not base:
                 return None
             idx = base.rfind("/node_modules/")
             base = base[:idx] if idx >= 0 else ""
+
+    def children(key: str) -> list[str]:
+        meta = pk[key]
+        return [t for d in {**meta.get("dependencies", {}), **meta.get("optionalDependencies", {})} if (t := resolve_key(key, d))]
+
+    # Copies of one name@version that resolve different subtrees must stay distinct nodes,
+    # otherwise a parent would be blamed for a child it never resolved (partition refinement).
+    cls = {k: nv[k] for k in nv}
+    n_cls = len(set(cls.values()))
+    while True:
+        sig = {k: (cls[k], frozenset(cls[c] for c in children(k))) for k in nv}
+        names = {s: i for i, s in enumerate(sorted(set(sig.values()), key=repr))}
+        cls = {k: names[sig[k]] for k in nv}
+        if len(names) == n_cls:
+            break
+        n_cls = len(names)
+    groups: dict[tuple, dict[int, str]] = {}
+    for k in sorted(nv):
+        groups.setdefault(nv[k], {}).setdefault(cls[k], k)
+    for k in nv:
+        name, ver = nv[k]
+        variants = sorted(groups[nv[k]])  # class ids for this name@version
+        i = _add(lock, name, ver)
+        if len(variants) > 1 and variants.index(cls[k]) > 0:
+            i = f"{i}#{variants.index(cls[k])}"
+            lock.packages[i] = (name, ver)
+        ids[k] = i
+
+    def resolve(frm: str, dep: str) -> str | None:
+        k = resolve_key(frm, dep)
+        return ids[k] if k else None
 
     for key, meta in pk.items():
         if key not in ids and key != "":
@@ -238,4 +270,6 @@ def parse_lockfile(path: str, project: str | None = None) -> Lock:
     if base not in PARSERS:
         raise ValueError(f"unsupported lockfile {base!r}; supported: {', '.join(PARSERS)}")
     proj = project or os.path.basename(os.path.dirname(os.path.abspath(path))) or "project"
-    return PARSERS[base](path, proj)
+    lock = PARSERS[base](path, proj)
+    lock.auto_name = project is None
+    return lock

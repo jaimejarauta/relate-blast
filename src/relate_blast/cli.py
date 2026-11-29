@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 
 from . import __version__, advisories, analysis, ingest, viz
@@ -18,6 +19,14 @@ COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
 SEV_COLOR = {"CRITICAL": "1;31", "HIGH": "31", "MODERATE": "33", "MEDIUM": "33", "LOW": "36"}
 
 
+_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def clean(s) -> str:
+    """Untrusted text (advisory summaries, ids, project names) must not carry terminal control codes."""
+    return _CTRL.sub("?", str(s))
+
+
 def c(text: str, code: str) -> str:
     return f"\033[{code}m{text}\033[0m" if COLOR else text
 
@@ -27,12 +36,12 @@ def sev(s: str) -> str:
 
 
 def short(pid: str) -> str:
-    return pid.split(":", 1)[-1]
+    return clean(pid.split(":", 1)[-1])
 
 
 def cmd_scan(a, store):
     r = ingest.scan_paths(store, a.paths, a.name)
-    print(f"scanned {', '.join(r['projects'])}: {r['packages']} packages, {r['edges']} dependency edges, {r['affects']} advisory matches")
+    print(f"scanned {clean(', '.join(r['projects']))}: {r['packages']} packages, {r['edges']} dependency edges, {r['affects']} advisory matches")
 
 
 def cmd_advisories(a, store):
@@ -56,12 +65,12 @@ def cmd_exposure(a, store):
         fix = f"fixed in {r['fixed']} (check later versions)" if r["fixed"] else "no fix released"
         via = " > ".join(short(x) for x in min(r["chains"], key=len))
         extra = f" (+{r['paths'] - 1} more path{'s' if r['paths'] > 2 else ''})" if r["paths"] > 1 else ""
-        print(f"{sev(r['severity'])} {r['project']:<10} {r['advisory']:<22} {via}{extra}  [{fix}]")
+        print(f"{sev(r['severity'])} {clean(r['project']):<10} {clean(r['advisory']):<22} {via}{extra}  [{fix}]")
     if len(rows) > a.limit:
         print(f"... {len(rows) - a.limit} more (use --limit N, --min-severity HIGH or --project NAME)")
     by = {}
     for r in rows:
-        by[r["project"]] = by.get(r["project"], 0) + 1
+        by[clean(r["project"])] = by.get(r["project"], 0) + 1
     print("\n" + ", ".join(f"{p}: {n}" for p, n in sorted(by.items())) + f"  | {len(rows)} exposures")
 
 
@@ -83,9 +92,11 @@ def cmd_fix(a, store):
         parts = [f"{s['own']} own", f"{s['downstream']} downstream (unverified)"]
         if s["no_fix"]:
             parts.append(f"{s['no_fix']} no fix available")
-        print(f"{i:>2}. {short(s['package'])}{to}  [{s['role']}]  potentially covers {s['own'] + s['downstream']} [{', '.join(parts)}] ({s['worst']}) in {', '.join(s['projects'])}  | cumulative {done}/{plan['exposed_items']}")
+        print(f"{i:>2}. {short(s['package'])}{to}  [{s['role']}]  potentially covers {s['own'] + s['downstream']} [{', '.join(parts)}] ({s['worst']}) in {clean(', '.join(s['projects']))}  | cumulative {done}/{plan['exposed_items']}")
         if s["reopened_by"]:
-            print(f"      note: {', '.join(s['reopened_by'])} reopen(s) lower versions; target raised to the first version no known advisory covers" if s["upgrade_to"] else f"      note: {', '.join(s['reopened_by'])} affect every candidate; no safe version known")
+            print(f"      note: {clean(', '.join(s['reopened_by']))} reopen(s) lower versions; target raised to the first version no known advisory covers" if s["upgrade_to"] else f"      note: {clean(', '.join(s['reopened_by']))} affect every candidate; no safe version known")
+    if plan["uncovered"]:
+        print(f"\n{plan['uncovered']} exposures are NOT covered by any step (no safe version known for the vulnerable package, and no parent upgrade removes it).")
     if plan["no_fix_items"]:
         print(f"\n{plan['no_fix_items']} exposures have no released fix in this snapshot; upgrading that package cannot resolve them (a parent that drops it might).")
     if plan["steps"] and plan["steps"][0]["role"] != "vulnerable package":
@@ -101,7 +112,7 @@ def cmd_shared(a, store):
     if not rows:
         print("no vulnerable package is shared by several projects")
     for r in rows[: a.limit]:
-        print(f"{short(r['package']):<28} {r['advisory_count']:>3} advisories  shared by {', '.join(r['projects'])}")
+        print(f"{short(r['package']):<28} {r['advisory_count']:>3} advisories  shared by {clean(', '.join(r['projects']))}")
 
 
 def cmd_cypher(a, store):
@@ -115,7 +126,7 @@ def cmd_why(a, store):
     if not rows:
         print(f"{a.package}: not in the graph")
     for r in rows:
-        print(f"{r['project']}: " + " -> ".join(short(x) if i else x for i, x in enumerate(r["chain"])))
+        print(f"{clean(r['project'])}: " + " -> ".join(short(x) if i else x for i, x in enumerate(r["chain"])))
 
 
 def cmd_check(a, store):
@@ -127,9 +138,9 @@ def cmd_check(a, store):
         print(f"{a.package}: not in the graph (scan a project that uses it first)")
         return
     for p in r["results"]:
-        print(f"{p['package']}  {p['verdict']}  | {p['transitive_dependents']} transitive dependents in {', '.join(p['projects_affected']) or '-'}")
+        print(f"{clean(p['package'])}  {p['verdict']}  | {p['transitive_dependents']} transitive dependents in {clean(', '.join(p['projects_affected'])) or '-'}")
         for adv in p["advisories"][:8]:
-            print(f"   {sev(adv['severity'])} {adv['id']}  {adv['summary'][:70]}  [{('fixed in ' + adv['fixed']) if adv['fixed'] else 'no fix released'}]")
+            print(f"   {sev(adv['severity'])} {clean(adv['id'])}  {clean(adv['summary'][:70])}  [{('fixed in ' + adv['fixed']) if adv['fixed'] else 'no fix released'}]")
         if len(p["advisories"]) > 8:
             print(f"   ... {len(p['advisories']) - 8} more")
         if p["fix_to"]:
@@ -153,9 +164,9 @@ def cmd_diff(a, store):
     print(f"{a.old} -> {a.new}")
     print(f"  introduced: {len(new)}   resolved: {len(gone)}   unchanged: {len(set(before) & set(after))}")
     for r in sorted(new, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
-        print(c("  + ", "31") + f"{r['severity']:<8} {r['advisory']}  via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
+        print(c("  + ", "31") + f"{clean(r['severity']):<8} {clean(r['advisory'])}  via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
     for r in sorted(gone, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
-        print(c("  - ", "32") + f"{r['severity']:<8} {r['advisory']}  was via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
+        print(c("  - ", "32") + f"{clean(r['severity']):<8} {clean(r['advisory'])}  was via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
     print("  coverage: advisories come from the loaded feed (data/osv-snapshot.json or the last sync); a version it was never queried for can hide an advisory.")
     if a.fail_on_new and new:
         sys.exit(1)
@@ -182,7 +193,7 @@ def cmd_demo(a, store):
     """Rebuild the committed demo store from the bundled example lockfiles + OSV snapshot (offline)."""
     r = ingest.scan_paths(store, [EXAMPLES])  # examples/candidates/ is skipped (diff-only lockfiles)
     n = advisories.load_file(store, SNAPSHOT)
-    print(f"demo store at {store.path}: {', '.join(r['projects'])}; {n} advisory matches")
+    print(f"demo store at {store.path}: {clean(', '.join(r['projects']))}; {n} advisory matches")
     cmd_stats(a, store)
 
 

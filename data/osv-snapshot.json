@@ -9556,20 +9556,6 @@
   },
   {
    "aliases": [],
-   "ecosystem": "crates.io",
-   "id": "RUSTSEC-2026-0543",
-   "package": "chrono",
-   "ranges": [
-    {
-     "introduced": "0.0.0-0"
-    }
-   ],
-   "severity": "UNKNOWN",
-   "summary": "chrono is unmaintained",
-   "versions": []
-  },
-  {
-   "aliases": [],
    "ecosystem": "PyPI",
    "id": "PYSEC-2023-175",
    "package": "pillow",

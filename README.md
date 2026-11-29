@@ -6,7 +6,7 @@
 
 ## Judge quickstart (30 seconds, no keys; offline after `pip install`)
 
-Needs Python 3.11+ only. The committed Relate store (`data/blast.rl`: 5 projects, 711 package versions, 227 advisory records of which 178 match a package version in the graph) is already built.
+Needs Python 3.11+ only. The committed Relate store (`data/blast.rl`: 5 projects, 711 package versions, 226 advisory records of which 177 match a package version in the graph) is already built.
 
 ```bash
 git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast
@@ -72,7 +72,7 @@ What connects to what:
 ## How it uses Relate
 
 - **Mode: single file** (`data/blast.rl`, committed, 0.7 MB). Why: one store per workspace that you can copy, commit, diff in CI and hand to an agent; no server to run. Relate holds an exclusive lock while a store is open, so Blast opens it per call (about 4 ms) and retries briefly, which lets several agents and CLIs share the file safely (tested with 4 concurrent processes).
-- **What the graph models:** 5 projects, 711 package versions, 2046 project-scoped dependency edges, 227 advisory records, 178 advisory-to-package matches in the demo store.
+- **What the graph models:** 5 projects, 711 package versions, 2046 project-scoped dependency edges, 226 advisory records, 177 advisory-to-package matches in the demo store.
 - **Cypher features used (on Relate's Cypher 25 engine; none of them is Cypher 25 specific):** variable-length paths `[:DEPENDS_ON*0..64]` walked backwards from a selective advisory node, `nodes(path)`, parameterised `UNWIND ... MERGE` batch loads, range indexes, list comprehensions, `OPTIONAL MATCH` with `collect`.
 - **Python binding** (`pip install relate-db`), `read_only=True` opens for the MCP query tool (Relate itself rejects writes), single `.rl` store.
 - Inspect the store yourself: the exact exposure query is printed in the viewer, `blast query "MATCH ..."` runs raw Cypher, or open `data/blast.rl` with the `relate` CLI.
@@ -111,14 +111,14 @@ serialize-javascript@3.0.0     3 advisories  shared by admin-portal, webshop
 ...                                                (12 vulnerable versions shared in total)
 
 $ blast fix --limit 4
-209 exposures over 352 dependency paths. Greedy plan (heuristic, this snapshot):
+208 exposures over 351 dependency paths. Greedy plan (heuristic, this snapshot):
 
- 1. pillow@9.5.0 -> 13.0.0  [vulnerable package]  potentially covers 55 [55 own, 0 downstream (unverified)] (CRITICAL) in ml-api  | cumulative 55/209
- 2. webpack-dev-server@3.11.0 -> 5.2.6  [vulnerable package]  potentially covers 46 [6 own, 40 downstream (unverified)] (CRITICAL) in legacy-build  | cumulative 101/209
- 3. express@4.17.1 -> 4.20.0  [vulnerable package]  potentially covers 26 [4 own, 22 downstream (unverified)] (HIGH) in admin-portal, webshop  | cumulative 127/209
- 4. lodash@4.17.15 -> 4.18.0  [vulnerable package]  potentially covers 15 [15 own, 0 downstream (unverified)] (HIGH) in admin-portal, legacy-build, webshop  | cumulative 142/209
+ 1. pillow@9.5.0 -> 13.0.0  [vulnerable package]  potentially covers 55 [55 own, 0 downstream (unverified)] (CRITICAL) in ml-api  | cumulative 55/208
+ 2. webpack-dev-server@3.11.0 -> 5.2.6  [vulnerable package]  potentially covers 46 [6 own, 40 downstream (unverified)] (CRITICAL) in legacy-build  | cumulative 101/208
+ 3. express@4.17.1 -> 4.20.0  [vulnerable package]  potentially covers 26 [4 own, 22 downstream (unverified)] (HIGH) in admin-portal, webshop  | cumulative 127/208
+ 4. lodash@4.17.15 -> 4.18.0  [vulnerable package]  potentially covers 15 [15 own, 0 downstream (unverified)] (HIGH) in admin-portal, legacy-build, webshop  | cumulative 142/208
 
-4 exposures have no released fix in this snapshot; upgrading that package cannot resolve them.
+3 exposures have no released fix in this snapshot; upgrading that package cannot resolve them (a parent that drops it might).
 
 $ blast why decode-uri-component
 legacy-build: legacy-build -> webpack-dev-server@3.11.0 -> http-proxy-middleware@0.19.1 -> micromatch@3.1.10 -> snapdragon@0.8.2 -> source-map-resolve@0.5.3 -> decode-uri-component@0.2.2

@@ -20,6 +20,8 @@ def sev_rank(s: str | None) -> int:
 
 def normalize(vuln: dict) -> list[dict]:
     """OSV vulnerability -> flat records, one per affected package."""
+    if (vuln.get("database_specific") or {}).get("informational"):
+        return []  # RustSec notices (unmaintained, ...) are not vulnerabilities
     sev = (vuln.get("database_specific") or {}).get("severity", "UNKNOWN")
     out = []
     for aff in vuln.get("affected", []):
