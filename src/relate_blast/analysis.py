@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .advisories import sev_rank
+from .advisories import _canon, export_records, sev_rank
 from .store import Store
-from .versions import vkey
+from .versions import cmp, in_ranges, vkey
 
 MAX_DEPTH = 64  # dependency chains deeper than this are not followed
 
@@ -88,8 +88,37 @@ def summarize(rows: list[dict]) -> list[dict]:
     return sorted(g.values(), key=lambda e: (-sev_rank(e["severity"]), e["project"], e["package"], e["advisory"]))
 
 
+def safe_version(index: dict, pkg_id: str, start: str) -> tuple[str | None, list[str]]:
+    """Lowest version >= ``start`` that no *known* advisory for this package covers.
+
+    OSV ranges can reopen (an advisory fixed in 1.2 may list 1.5 as affected again), so the
+    nominal "fixed" version is re-checked against every advisory of the package. Returns
+    ``(version, reopened_by)``: ``reopened_by`` lists advisories that forced a higher version;
+    ``version`` is None when a known advisory affects the candidate and has no released fix.
+    """
+    eco, rest = pkg_id.split(":", 1)
+    name = rest.rsplit("@", 1)[0]
+    advs = index.get((eco, _canon(eco, name)), [])
+    # candidates: the start version, then every advisory-reported fixed version above it, ascending
+    cands = sorted({start, *(r["fixed"] for a in advs for r in a["ranges"] if r.get("fixed") and cmp(r["fixed"], start) > 0)}, key=vkey)
+    reopened: set[str] = set()
+    for cand in cands:
+        hit = [a["id"] for a in advs if in_ranges(cand, a["ranges"], a["versions"]) is not None]
+        if not hit:
+            return cand, sorted(reopened)
+        reopened.update(hit)
+    return None, sorted(reopened)
+
+
+def advisory_index(store: Store) -> dict:
+    idx: dict[tuple, list[dict]] = defaultdict(list)
+    for r in export_records(store):
+        idx[(r["ecosystem"], _canon(r["ecosystem"], r["package"]))].append(r)
+    return idx
+
+
 def fix_plan(store: Store, project: str | None = None, min_severity: str | None = None) -> dict:
-    """Greedy set cover over exposed (project, advisory, package) items.
+    """Greedy (heuristic, not optimal) set cover over exposed (project, advisory, package) items.
 
     A package covers an item only if it sits on *every* path to the vulnerable package,
     so replacing it really removes the exposure (assuming its replacement stops pulling
@@ -108,6 +137,14 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
         for node in common:
             covers[node].add(k)
     leaf_fix = _leaf_fixes(rows)
+    index = advisory_index(store)
+    reopen: dict[str, list[str]] = {}
+    for pkg, f in list(leaf_fix.items()):
+        if f:
+            safe, why_ = safe_version(index, pkg, f)
+            leaf_fix[pkg] = safe
+            if why_:
+                reopen[pkg] = why_
     direct_ids = {r["direct"] for r in rows}
     remaining = set(chains)
     steps = []
@@ -126,16 +163,25 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
                 "package": best,
                 "role": "vulnerable package" if best in leaf_fix else ("direct dependency" if best in direct_ids else "transitive parent"),
                 "upgrade_to": leaf_fix.get(best),
-                "clears": len(got),
-                "own": sum(1 for k in got if k[2] == best),  # exposures on this very package (OSV-fixed version known)
-                "downstream": sum(1 for k in got if k[2] != best),  # exposures further down the chain (verify the new release)
+                "covers": len(got),
+                "own": sum(1 for k in got if k[2] == best and meta[k]["fixed"]),  # on this very package, a released fix exists
+                "no_fix": sum(1 for k in got if k[2] == best and not meta[k]["fixed"]),  # on this package, no released fix: not resolved by upgrading
+                "downstream": sum(1 for k in got if k[2] != best),  # further down the chain (verify the new release)
+                "reopened_by": reopen.get(best, []),  # advisories that raised the target above the nominal fixed version
                 "projects": sorted({k[0] for k in got}),
                 "advisory_count": len({k[1] for k in got}),
                 "advisories": sorted({k[1] for k in got}, key=lambda a: -sev_rank(_sev_of(meta, got, a)))[:10],
                 "worst": max((meta[k]["severity"] for k in got), key=sev_rank),
             }
         )
-    return {"exposed_items": len(chains), "paths": len(rows), "steps": steps, "uncovered": len(remaining)}
+    no_fix_items = sum(1 for k in chains if not meta[k]["fixed"])
+    return {
+        "exposed_items": len(chains),
+        "paths": len(rows),
+        "steps": steps,
+        "uncovered": len(remaining),
+        "no_fix_items": no_fix_items,  # exposures with no released fix at all in this snapshot
+    }
 
 
 def _sev_of(meta: dict, items: set, adv: str) -> str:
@@ -143,16 +189,13 @@ def _sev_of(meta: dict, items: set, adv: str) -> str:
 
 
 def _leaf_fixes(rows: list[dict]) -> dict[str, str | None]:
-    """Version that clears every advisory on a package; None if any advisory has no fix yet."""
+    """Highest advisory-reported fixed version per package (None if no advisory has one); safe_version vets it."""
     out: dict[str, str | None] = {}
-    unfixed: set[str] = set()
     for r in rows:
         pkg, f = r["package"], r["fixed"]
-        if not f:
-            unfixed.add(pkg)
         if pkg not in out or (f and (out[pkg] is None or vkey(f) > vkey(out[pkg]))):
             out[pkg] = f or out.get(pkg)
-    return {k: (None if k in unfixed else v) for k, v in out.items()}
+    return out
 
 
 def why(store: Store, package: str, project: str | None = None) -> list[dict]:
@@ -176,20 +219,25 @@ def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> di
     """Pre-change check: what does ``name[@version]`` expose, and who depends on it?"""
     name, ver = split_spec(package)
     pk = store.run(CHECK_CYPHER, {"name": name, "ver": ver, "eco": ecosystem})
+    index = advisory_index(store)
     results = []
     for p in pk:
         dependents = store.run(DEPENDENTS_CYPHER, {"id": p["id"]})[0]["n"]
         projects = sorted({w["project"] for w in _why_reverse(store, name, p["version"], None) if w["package"] == p["id"]})
         advs = [a for a in p["advisories"] if a]
         advs.sort(key=lambda a: -sev_rank(a["severity"]))
+        fixed_to = max((a["fixed"] for a in advs if a["fixed"]), key=vkey, default=None)
+        safe, reopened = safe_version(index, p["id"], fixed_to) if fixed_to else (None, [])
         results.append(
             {
                 "package": p["id"],
+                "no_fix_available": [a["id"] for a in advs if not a["fixed"]],
+                "reopened_by": reopened,
                 "advisories": advs,
                 "transitive_dependents": dependents,
                 "projects_affected": projects,
-                "verdict": "EXPOSED" if advs else "clean in feed",
-                "fix_to": max((a["fixed"] for a in advs if a["fixed"]), key=vkey, default=None),
+                "verdict": "EXPOSED" if advs else "no known advisory in this feed",
+                "fix_to": safe,  # nominal fixed version, raised if a known advisory reopens it; None if none is known safe
             }
         )
     return {"query": package, "found": bool(results), "results": results}

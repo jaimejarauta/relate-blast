@@ -15,6 +15,7 @@ LOCKFILES = {
     "Cargo.lock": "crates.io",
     "requirements.txt": "PyPI",
 }
+# "candidates" holds hypothetical lockfiles used only for `blast diff`; they are not part of the scanned workspace.
 SKIP_DIRS = {"node_modules", ".venv", "venv", "target", ".git", "__pycache__", ".tox"}
 
 
@@ -225,7 +226,7 @@ def find_lockfiles(path: str) -> list[str]:
         return [path]
     found = []
     for root, dirs, files in os.walk(path):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not (d == "candidates" and os.path.basename(root) == "examples"))
         for f in sorted(files):
             if f in PARSERS:
                 found.append(os.path.join(root, f))

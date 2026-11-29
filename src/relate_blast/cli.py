@@ -70,14 +70,27 @@ def cmd_fix(a, store):
     if a.json:
         print(json.dumps(plan, indent=1))
         return
-    print(f"{plan['exposed_items']} exposures over {plan['paths']} dependency paths. Greedy plan:\n")
+    print(f"{plan['exposed_items']} exposures over {plan['paths']} dependency paths. Greedy plan (heuristic, this snapshot):\n")
     done = 0
     for i, s in enumerate(plan["steps"][: a.limit], 1):
-        done += s["clears"]
-        to = f" -> >= {s['upgrade_to']}" if s["upgrade_to"] else (" -> (no fixed release for some advisories)" if s["role"] == "vulnerable package" else "")
-        print(f"{i:>2}. {short(s['package'])}{to}  [{s['role']}]  clears {s['clears']} [{s['own']} own, {s['downstream']} downstream] ({s['worst']}) in {', '.join(s['projects'])}  | cumulative {done}/{plan['exposed_items']}")
+        done += s["own"] + s["downstream"]
+        if s["upgrade_to"]:
+            to = f" -> {s['upgrade_to']}"
+        elif s["role"] == "vulnerable package":
+            to = " -> (no known safe version)"
+        else:
+            to = ""
+        parts = [f"{s['own']} own", f"{s['downstream']} downstream (unverified)"]
+        if s["no_fix"]:
+            parts.append(f"{s['no_fix']} no fix available")
+        print(f"{i:>2}. {short(s['package'])}{to}  [{s['role']}]  potentially covers {s['own'] + s['downstream']} [{', '.join(parts)}] ({s['worst']}) in {', '.join(s['projects'])}  | cumulative {done}/{plan['exposed_items']}")
+        if s["reopened_by"]:
+            print(f"      note: {', '.join(s['reopened_by'])} reopen(s) lower versions; target raised to the first version no known advisory covers" if s["upgrade_to"] else f"      note: {', '.join(s['reopened_by'])} affect every candidate; no safe version known")
+    if plan["no_fix_items"]:
+        print(f"\n{plan['no_fix_items']} exposures have no released fix in this snapshot; upgrading that package cannot resolve them (a parent that drops it might).")
     if plan["steps"] and plan["steps"][0]["role"] != "vulnerable package":
-        print("\nnote: transitive/direct parents clear the exposure only if their new release stops pulling the vulnerable version.")
+        print("\nnote: transitive/direct parents resolve the exposure only if their new release stops pulling the vulnerable version.")
+    print("\nnote: 'own' = on that package with a released fix; 'downstream' counts depend on the new release dropping the vulnerable child.")
 
 
 def cmd_shared(a, store):
@@ -120,7 +133,7 @@ def cmd_check(a, store):
         if len(p["advisories"]) > 8:
             print(f"   ... {len(p['advisories']) - 8} more")
         if p["fix_to"]:
-            print(f"   move to >= {p['fix_to']}")
+            print(f"   candidate version {p['fix_to']} (checked against the loaded feed only)")
 
 
 def cmd_diff(a, store):
@@ -140,6 +153,7 @@ def cmd_diff(a, store):
         print(c("  + ", "31") + f"{r['severity']:<8} {r['advisory']}  via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
     for r in sorted(gone, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
         print(c("  - ", "32") + f"{r['severity']:<8} {r['advisory']}  was via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
+    print("  coverage: advisories come from the loaded feed (data/osv-snapshot.json or the last sync); a version it was never queried for can hide an advisory.")
     if a.fail_on_new and new:
         sys.exit(1)
 
@@ -163,7 +177,7 @@ def cmd_stats(a, store):
 
 def cmd_demo(a, store):
     """Rebuild the committed demo store from the bundled example lockfiles + OSV snapshot (offline)."""
-    r = ingest.scan_paths(store, [EXAMPLES])
+    r = ingest.scan_paths(store, [EXAMPLES])  # examples/candidates/ is skipped (diff-only lockfiles)
     n = advisories.load_file(store, SNAPSHOT)
     print(f"demo store at {store.path}: {', '.join(r['projects'])}; {n} advisory matches")
     cmd_stats(a, store)
@@ -193,13 +207,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("action", choices=["load", "sync"])
     sp.add_argument("--file")
     sp.add_argument("--snapshot", help="with sync: also write the fetched feed to this JSON file")
-    for name, fn, h in (("exposure", cmd_exposure, "vulnerabilities reachable from projects"), ("fix", cmd_fix, "smallest set of upgrades that clears the most exposure")):
+    for name, fn, h in (("exposure", cmd_exposure, "vulnerabilities reachable from projects"), ("fix", cmd_fix, "greedy upgrade plan covering the most exposure")):
         sp = add(name, fn, h)
         sp.add_argument("--project")
         sp.add_argument("--min-severity", choices=["LOW", "MODERATE", "HIGH", "CRITICAL"])
         sp.add_argument("--limit", type=int, default=40)
         sp.add_argument("--json", action="store_true")
-    sp = add("shared", cmd_shared, "vulnerable packages shared by several projects (one upgrade fixes them all)")
+    sp = add("shared", cmd_shared, "vulnerable packages shared by several projects (the same version node sits in several projects)")
     sp.add_argument("--limit", type=int, default=40)
     sp.add_argument("--json", action="store_true")
     add("cypher", cmd_cypher, "print every Cypher query Blast runs in Relate")

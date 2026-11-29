@@ -1,6 +1,6 @@
 import json
 
-from relate_blast import advisories, analysis, ingest, versions
+from relate_blast import viz, advisories, analysis, ingest, versions
 from relate_blast.parsers import parse_lockfile
 from relate_blast.store import Store
 
@@ -66,7 +66,7 @@ def test_check_and_why(tiny):
     r = analysis.blast_radius(tiny, "c")["results"][0]
     assert r["verdict"] == "EXPOSED" and r["fix_to"] == "1.2.0" and r["projects_affected"] == ["app"]
     assert r["transitive_dependents"] == 3
-    assert analysis.blast_radius(tiny, "e")["results"][0]["verdict"] == "clean in feed"
+    assert analysis.blast_radius(tiny, "e")["results"][0]["verdict"] == "no known advisory in this feed"
     assert not analysis.blast_radius(tiny, "nope")["found"]
     w = analysis.why(tiny, "c")
     assert len(w[0]["chain"]) == 3  # shortest: app > d > c
@@ -125,13 +125,13 @@ def test_two_processes_share_one_store(tmp_path):
     procs = [
         subprocess.Popen([sys.executable, "-m", "relate_blast.cli", "--db", db, "scan", f"examples/{n}", "--name", f"p-{n}"],
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        for n in ("webshop", "webshop-next", "ml-api", "cli-tool")
+        for n in ("webshop", "admin-portal", "ml-api", "cli-tool")
     ]
     for p in procs:
         out, err = p.communicate(timeout=60)
         assert p.returncode == 0, err.decode()
     names = {r["n"] for r in Store(db).run("MATCH (p:Project) RETURN p.name AS n")}
-    assert names == {"p-webshop", "p-webshop-next", "p-ml-api", "p-cli-tool"}
+    assert names == {"p-webshop", "p-admin-portal", "p-ml-api", "p-cli-tool"}
 
 
 def test_cypher_tool_returns_plain_rows(tmp_path):
@@ -171,7 +171,7 @@ def test_fix_plan_no_target_when_an_advisory_is_unfixed(tiny):
         {"id": "B", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0"}], "versions": []},
     ])
     step = analysis.fix_plan(tiny)["steps"][0]
-    assert step["upgrade_to"] is None and analysis.blast_radius(tiny, "c")["results"][0]["fix_to"] == "2.0.0"
+    assert step["upgrade_to"] is None and analysis.blast_radius(tiny, "c")["results"][0]["fix_to"] is None
 
 
 def test_version_edge_cases():
@@ -263,3 +263,79 @@ def test_check_dependents_stay_inside_one_project(tiny):
     lk.direct = {pid("npm", "z", "1.0.0"): False}
     ingest.ingest(tiny, [lk])
     assert analysis.blast_radius(tiny, "c")["results"][0]["transitive_dependents"] == 3  # a, b, d; not z (z->b lives in another project)
+
+
+def test_fix_target_skips_versions_an_advisory_reopens(tiny):
+    """A fixed-in-1.2.0 advisory plus a second one that is fixed in 3.0.0 but also lists 1.2.0..2.0.0 as affected."""
+    advisories.load_records(tiny, [
+        {"id": "A", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0", "fixed": "1.2.0"}], "versions": []},
+        {"id": "B", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "1.2.0", "fixed": "3.0.0"}], "versions": []},
+    ])
+    plan = analysis.fix_plan(tiny)
+    step = plan["steps"][0]
+    assert step["upgrade_to"] == "3.0.0"  # 1.2.0 is nominally "fixed" for A but B reopens it
+    assert step["reopened_by"] == ["B"] or "B" in step["reopened_by"]
+    assert analysis.blast_radius(tiny, "c")["results"][0]["fix_to"] == "3.0.0"
+    # nothing reopens: the plain fixed version is kept
+    advisories.load_records(tiny, [
+        {"id": "A", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0", "fixed": "1.2.0"}], "versions": []},
+    ])
+    assert analysis.fix_plan(tiny)["steps"][0]["upgrade_to"] == "1.2.0"
+
+
+def test_fix_target_flagged_when_every_version_is_reopened(tiny):
+    advisories.load_records(tiny, [
+        {"id": "A", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0", "fixed": "1.2.0"}], "versions": []},
+        {"id": "B", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "1.2.0"}], "versions": []},
+    ])
+    step = analysis.fix_plan(tiny)["steps"][0]
+    assert step["upgrade_to"] is None and "B" in step["reopened_by"]
+
+
+def test_no_fix_available_is_reported_separately_from_own(tiny):
+    advisories.load_records(tiny, [
+        {"id": "A", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0", "fixed": "2.0.0"}], "versions": []},
+        {"id": "B", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "", "ranges": [{"introduced": "0"}], "versions": []},
+    ])
+    plan = analysis.fix_plan(tiny)
+    step = plan["steps"][0]
+    assert (step["own"], step["no_fix"]) == (1, 1)
+    assert plan["no_fix_items"] == 1
+
+
+def test_candidate_lockfiles_are_not_scanned_into_the_workspace(demo_store):
+    names = {r["n"] for r in demo_store.run("MATCH (p:Project) RETURN p.name AS n")}
+    assert "webshop-next" not in names and {"webshop", "admin-portal", "legacy-build"} <= names
+
+
+def test_two_repo_shared_exposure_in_demo(demo_store):
+    rows = analysis.shared_exposure(demo_store)
+    pairs = [r for r in rows if {"webshop", "admin-portal"} <= set(r["projects"])]
+    assert len(pairs) >= 5
+    assert any("lodash@4.17.15" in r["package"] and len(r["projects"]) == 3 for r in rows)
+
+
+def test_safe_version_walks_past_several_reopened_intervals_and_last_affected():
+    idx = {("npm", "c"): [
+        {"id": "A", "ranges": [{"introduced": "0", "fixed": "1.0.0"}, {"introduced": "1.1.0", "fixed": "2.0.0"}, {"introduced": "2.1.0", "fixed": "3.0.0"}], "versions": []},
+        {"id": "B", "ranges": [{"introduced": "0", "last_affected": "1.0.0"}], "versions": []},
+    ]}
+    assert analysis.safe_version(idx, "npm:c@0.5.0", "1.0.0") == ("2.0.0", ["B"])  # B is affected through 1.0.0
+    idx[("npm", "c")].append({"id": "C", "ranges": [{"introduced": "2.0.0"}], "versions": []})
+    assert analysis.safe_version(idx, "npm:c@0.5.0", "1.0.0")[0] is None  # C has no fix and covers 2.0.0 and later: nothing known is safe
+    idx[("npm", "c")][-1]["ranges"] = [{"introduced": "1.5.0", "last_affected": "2.5.0"}]
+    assert analysis.safe_version(idx, "npm:c@0.5.0", "1.0.0")[0] == "3.0.0"
+
+
+def test_candidates_dir_is_skipped_only_under_examples(tmp_path):
+    from relate_blast.parsers import find_lockfiles
+    for d in ("examples/candidates/x", "services/candidates"):
+        (tmp_path / d).mkdir(parents=True)
+        (tmp_path / d / "requirements.txt").write_text("a==1.0\n")
+    found = [f.replace(str(tmp_path), "") for f in find_lockfiles(str(tmp_path))]
+    assert found == ["/services/candidates/requirements.txt"]
+
+
+def test_viewer_name_field_handles_scoped_packages(tiny):
+    rows = [{"project": "p", "advisory": "A", "severity": "HIGH", "summary": "", "fixed": "2.0.0", "package": "npm:@s/n@1.0.0", "chain": ["npm:@s/n@1.0.0"], "direct": "x", "depth": 0, "dev": False}]
+    assert viz.focus_data(rows)[0]["name"] == "@s/n"

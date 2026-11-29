@@ -4,7 +4,7 @@ Deadline: Friday 2026-12-11 18:00 PST = Saturday 2026-12-12 03:00 Madrid. Aim to
 
 1. Register on Devpost for the hackathon: open https://relate.devpost.com/ , click **Join hackathon** (green button, top right), log in or **Sign up** with your Devpost account, accept the rules there yourself.
 2. Read the live rules once more: https://relate.devpost.com/rules (they were edited on Nov 13, 24 and 27). Re-check "AI-assisted development" (you must describe AI use: already done in `docs/DEVPOST_SUBMISSION.md`).
-3. Check the numbers in the narration against your machine: in the repo run `rm data/blast.rl && blast demo && blast fix --limit 4 && blast diff examples/webshop/package-lock.json examples/webshop-next/package-lock.json`. If counts differ from `docs/VIDEO_SCRIPT.md`, edit the script.
+3. Check the numbers in the narration against your machine: in the repo run `rm data/blast.rl && blast demo && blast fix --limit 4 && blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json`. If counts differ from `docs/VIDEO_SCRIPT.md`, edit the script.
 4. Create the public GitHub repo and push (from this folder, with `gh auth status` logged in as you):
    `gh repo create relate-blast --public --source /Users/jaimejarauta/Desktop/Others/Kaggle/relate-hackathon.nosync --push`
    (add `--remote origin` if gh asks). If the name `relate-blast` is taken, use `relate-<other-name>` and update the clone URL in `README.md` and `docs/DEVPOST_SUBMISSION.md` (`jaimejarauta`).
@@ -16,4 +16,4 @@ Deadline: Friday 2026-12-11 18:00 PST = Saturday 2026-12-12 03:00 Madrid. Aim to
 10. After submitting, confirm the entry shows under **Project gallery** at https://relate.devpost.com/project-gallery and that the repo is visible when logged out.
 11. Optional, helps visibility: say hello in the Neo4j Community Discord channel linked from the contest page; star https://github.com/relatedb/relate.
 12. Optional, +usability: enable GitHub Pages (repo Settings > Pages > Deploy from branch `main`, folder `/docs`) so judges can open https://jaimejarauta.github.io/relate-blast/blast-demo.html without cloning; if it works, add that link to the README top and the Devpost "Try it out" links.
-13. Record the video with the new flow (`blast fix`, `blast shared`, `blast viz` click legacy-build, `blast diff`, MCP check); numbers in `docs/VIDEO_SCRIPT.md` were updated to the 5-project store (719 packages, 205 advisories, fix 70 percent).
+13. Record the video with the new flow (`blast fix`, `blast shared`, `blast viz` click legacy-build, `blast diff`, MCP check); numbers in `docs/VIDEO_SCRIPT.md` were updated to the 5-project store (711 packages, 227 advisories, top-4 plan 142/209).

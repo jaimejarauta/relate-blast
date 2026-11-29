@@ -58,12 +58,12 @@ def make_server(db_path: str = DEFAULT_DB) -> FastMCP:
 
     @mcp.tool()
     def fix_plan(project: str | None = None, min_severity: str | None = None) -> dict:
-        """Smallest-first list of upgrades that clear the most exposure (greedy set cover over the graph)."""
+        """Greedy (heuristic) plan: upgrades ranked by potential exposure covered in this snapshot. `no_fix` counts exposures with no released fix."""
         return analysis.fix_plan(store, project, min_severity)
 
     @mcp.tool()
     def shared_exposure() -> dict:
-        """Vulnerable package versions present in several projects at once: one upgrade fixes them everywhere."""
+        """Vulnerable package versions present in several projects at once: the same version node sits in each of those projects."""
         return _cap(analysis.shared_exposure(store))
 
     @mcp.tool()

@@ -2,7 +2,7 @@
 
 Two views, both fed by the same Cypher exposure query run in Relate:
 * Blast radius: the vulnerable package in the centre, its dependent chains fanning out ring by ring to
-  the projects, coloured by severity; click a node to see the chain and the upgrade that clears it.
+  the projects, coloured by severity; click a node to see the chain and a candidate upgrade.
 * All chains: the whole exposure subgraph as columns (project -> direct -> transitive).
 """
 
@@ -20,8 +20,8 @@ MAX_FOCUS = 14  # vulnerable packages offered as the centre of the blast view
 MAX_FOCUS_PATHS = 40
 
 
-def focus_data(rows: list[dict]) -> list[dict]:
-    """Per vulnerable package: rings of dependents around it, edges, paths and the upgrade that clears them.
+def focus_data(rows: list[dict], index: dict | None = None) -> list[dict]:
+    """Per vulnerable package: rings of dependents around it, edges, paths and a candidate upgrade version.
 
     ``ring`` is the hop distance from the vulnerable package (0 = centre); projects are placed on the
     outermost ring. ``gates`` are the nodes sitting on every path from a project to the vulnerable
@@ -38,7 +38,11 @@ def focus_data(rows: list[dict]) -> list[dict]:
             adv[r["advisory"]] = {"id": r["advisory"], "severity": r["severity"], "summary": r["summary"], "fixed": r["fixed"]}
             if r["fixed"] and (fix is None or vkey(r["fixed"]) > vkey(fix)):
                 fix = r["fixed"]
-        unfixed = any(not a["fixed"] for a in adv.values())
+        unfixed = fix is None
+        reopened: list[str] = []
+        if fix and index is not None:
+            fix, reopened = analysis.safe_version(index, pkg, fix)
+            unfixed = fix is None
         all_paths = sorted({tuple([r["project"], *r["chain"]]) for r in rs}, key=lambda p: (len(p), p))
         paths = all_paths[:MAX_FOCUS_PATHS]  # drawn; gates below use every path so a hidden bypass is not ignored
         dist: dict[str, int] = {}
@@ -58,9 +62,11 @@ def focus_data(rows: list[dict]) -> list[dict]:
             {
                 "id": pkg,
                 "label": pkg.split(":", 1)[-1],
+                "name": pkg.split(":", 1)[-1].rsplit("@", 1)[0],
                 "worst": max((a["severity"] for a in adv.values()), key=sev_rank),
                 "advisories": sorted(adv.values(), key=lambda a: (-sev_rank(a["severity"]), a["id"])),
                 "fix_to": None if unfixed else fix,
+                "reopened_by": reopened,
                 "weight": (1 + sum(1 + sev_rank(a["severity"]) for a in adv.values()) ** 0.5) * len(projects) * len(paths),
                 "nodes": [{"id": n, "ring": ring[n], "project": n in projects} for n in sorted(ring)],
                 "edges": sorted({(p[i], p[i + 1]) for p in paths for i in range(len(p) - 1)}),
@@ -186,7 +192,7 @@ function setHL(pathsOn){
 function summary(){
   setHL([]);const f=cur;dt.textContent='Blast radius of '+f.label;
   detail.innerHTML=`<p><span class="sev" style="background:${col(f.worst)}">${esc(f.worst)}</span> ${f.advisories.length} advisories, reaches <b>${f.projects.length}</b> project(s) over ${f.total_paths} chain(s).</p>
-  <p>${f.fix_to?`One upgrade clears all of them: <b>${esc(f.label.split('@')[0])} &ge; ${esc(f.fix_to)}</b>.`:'At least one advisory has no fixed release yet.'}</p>
+  <p>${f.fix_to?`Candidate upgrade for all of them: <b>${esc(f.name)} @ ${esc(f.fix_to)}</b>${f.reopened_by&&f.reopened_by.length?' (an advisory reopens lower versions: '+f.reopened_by.map(esc).join(', ')+')':''}.`:'No known safe version: at least one advisory has no released fix, or reopens every candidate.'}</p>
   <ul style="padding-left:16px;margin:6px 0">`+f.advisories.slice(0,6).map(a=>`<li><span class="sev" style="background:${col(a.severity)}">${esc(a.severity)}</span> ${esc(a.id)}<br><span style="color:var(--mut)">${esc((a.summary||'').slice(0,90))}</span></li>`).join('')+(f.advisories.length>6?`<li>... ${f.advisories.length-6} more</li>`:'')+'</ul><p style="color:var(--mut)">Click a project to see its chain and the upgrade path.</p>';
 }
 function pick(id){
@@ -198,7 +204,7 @@ function pick(id){
   let h=`<p style="margin:0 0 8px">${on.length} chain(s) through <code>${esc(short(id))}</code> to ${proj.map(esc).join(', ')}. Shortest:</p><div class="rail">`+
    chain.map((n,i)=>`<div class="step"><u style="background:${i===0?'var(--proj)':i===chain.length-1?col(f.worst):'var(--neu)'}"></u><span><code>${esc(i?short(n):n)}</code>${i===chain.length-1?' <span class="sev" style="background:'+col(f.worst)+'">'+esc(f.worst)+'</span>':''}</span></div>`).join('')+'</div>';
   const pr=p0[0],gates=(f.gates[pr]||[]).filter(n=>n!==f.id);
-  h+=`<div class="step fix"><span><b>Smallest fix:</b> ${f.fix_to?`upgrade <code>${esc(f.label.split('@')[0])}</code> to &ge; <b>${esc(f.fix_to)}</b>; clears ${f.advisories.length} advisories in ${f.projects.map(esc).join(', ')}.`:'no fixed release for every advisory yet; replace or pin around <code>'+esc(f.label)+'</code>.'}
+  h+=`<div class="step fix"><span><b>Candidate fix:</b> ${f.fix_to?`upgrade <code>${esc(f.name)}</code> to <b>${esc(f.fix_to)}</b>; addresses ${f.advisories.length} advisories in ${f.projects.map(esc).join(', ')} in this snapshot.`:'no safe known version for every advisory; replace or pin around <code>'+esc(f.label)+'</code>.'}
   ${gates.length?`<br><span style="color:var(--mut)">Every chain from <b>${esc(pr)}</b> runs through ${gates.map(n=>'<code>'+esc(short(n))+'</code>').join(', ')}: upgrading one of them cuts the exposure if its new release drops the vulnerable version.</span>`:''}</span></div>`;
   detail.innerHTML=h;
 }
@@ -217,7 +223,7 @@ D.focus.forEach((f,i)=>{const b=document.createElement('button');b.className='ch
   edges.forEach(x=>x.e.setAttribute('class','edge'+(ek.has(x.a+'>'+x.b)?' on':'')));Object.values(nodes).forEach(o=>o.gg.setAttribute('class','node'+(inn.has(o.n.id)?'':' dim')));
   dt.textContent=nodes[id].n.label;detail.innerHTML=`<p>${onp.length} path(s) through this node:</p><pre>`+onp.slice(0,8).map(p=>esc(p.join(' -> '))).join('\n')+'</pre>'}
 })();
-document.getElementById('plan').innerHTML=D.plan.map(s=>`<li><b>${esc(short(s.package))}</b> <span class="sev" style="background:${col(s.worst)}">${esc(s.worst)}</span><br>${esc(s.role)}${s.upgrade_to?', upgrade to &ge; '+esc(s.upgrade_to):''}: clears ${s.clears} exposure(s) in ${s.projects.map(esc).join(', ')}</li>`).join('')||'<li>No exposure found.</li>';
+document.getElementById('plan').innerHTML=D.plan.map(s=>`<li><b>${esc(short(s.package))}</b> <span class="sev" style="background:${col(s.worst)}">${esc(s.worst)}</span><br>${esc(s.role)}${s.upgrade_to?', upgrade to '+esc(s.upgrade_to):''}: covers ${s.covers} exposure(s) in ${s.projects.map(esc).join(', ')}</li>`).join('')||'<li>No exposure found.</li>';
 if(D.focus.length)drawFocus(Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)));else g.innerHTML='<text x="20" y="40">No exposure found.</text>';
 if(H.get('tab')==='2')tab('2');
 </script></body></html>
@@ -266,10 +272,11 @@ def build(store: Store, project: str | None = None, min_severity: str | None = N
         adv.setdefault(r["package"], {})[r["advisory"]] = r["severity"]
     cols = _columns(rows, adv, max_nodes)
     plan = analysis.fix_plan(store, project, min_severity)["steps"][:8]
+    index = analysis.advisory_index(store)
     data = {
         **{k: cols[k] for k in ("nodes", "edges", "paths")},
         "plan": plan,
-        "focus": focus_data(rows),
+        "focus": focus_data(rows, index),
         "nadv": {k: len(v) for k, v in adv.items()},
         "nsev": {k: max(v.values(), key=sev_rank) for k, v in adv.items()},
     }

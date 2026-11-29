@@ -514,6 +514,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-33916"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-2qvq-rjwj-gvw9",
+   "package": "handlebars",
+   "ranges": [
+    {
+     "fixed": "4.7.9",
+     "introduced": "4.0.0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Handlebars.js has Prototype Pollution Leading to XSS through Partial Template Injection",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2022-24773"
    ],
    "ecosystem": "npm",
@@ -544,6 +561,23 @@
    ],
    "severity": "LOW",
    "summary": "Forge: Incomplete PKCS#7 padding validation in AES/DES CBC and ECB decryption",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-33937"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-2w6w-674q-4c4q",
+   "package": "handlebars",
+   "ranges": [
+    {
+     "fixed": "4.7.9",
+     "introduced": "4.0.0"
+    }
+   ],
+   "severity": "CRITICAL",
+   "summary": "Handlebars.js has JavaScript Injection via AST Type Confusion",
    "versions": []
   },
   {
@@ -788,23 +822,6 @@
    ],
    "severity": "HIGH",
    "summary": "Command Injection in lodash",
-   "versions": []
-  },
-  {
-   "aliases": [
-    "CVE-2026-44494"
-   ],
-   "ecosystem": "npm",
-   "id": "GHSA-35jp-ww65-95wh",
-   "package": "axios",
-   "ranges": [
-    {
-     "fixed": "1.16.0",
-     "introduced": "1.0.0"
-    }
-   ],
-   "severity": "HIGH",
-   "summary": "axios Vulnerable to Full Man-in-the-Middle via Prototype Pollution Gadget in `config.proxy`",
    "versions": []
   },
   {
@@ -1168,6 +1185,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-33938"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-3mfm-83xf-c92r",
+   "package": "handlebars",
+   "ranges": [
+    {
+     "fixed": "4.7.9",
+     "introduced": "4.0.0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Handlebars.js has JavaScript Injection via AST Type Confusion by tampering @partial-block",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2025-62718"
    ],
    "ecosystem": "npm",
@@ -1198,40 +1232,6 @@
    ],
    "severity": "HIGH",
    "summary": "minimatch has a ReDoS via repeated wildcards with non-matching literal in pattern",
-   "versions": []
-  },
-  {
-   "aliases": [
-    "CVE-2026-42044"
-   ],
-   "ecosystem": "npm",
-   "id": "GHSA-3w6x-2g7m-8v23",
-   "package": "axios",
-   "ranges": [
-    {
-     "fixed": "1.15.2",
-     "introduced": "1.0.0"
-    }
-   ],
-   "severity": "MODERATE",
-   "summary": "Axios: Invisible JSON Response Tampering via Prototype Pollution Gadget in `parseReviver`",
-   "versions": []
-  },
-  {
-   "aliases": [
-    "CVE-2026-67313"
-   ],
-   "ecosystem": "npm",
-   "id": "GHSA-42h9-826w-cgv3",
-   "package": "axios",
-   "ranges": [
-    {
-     "fixed": "0.33.0",
-     "introduced": "0.28.0"
-    }
-   ],
-   "severity": "MODERATE",
-   "summary": "Axios: Excessive recursion in formDataToJSON can cause denial of service",
    "versions": []
   },
   {
@@ -1270,20 +1270,18 @@
    "versions": []
   },
   {
-   "aliases": [
-    "CVE-2026-42037"
-   ],
+   "aliases": [],
    "ecosystem": "npm",
-   "id": "GHSA-445q-vr5w-6q77",
-   "package": "axios",
+   "id": "GHSA-442j-39wm-28r2",
+   "package": "handlebars",
    "ranges": [
     {
-     "fixed": "1.15.1",
-     "introduced": "1.0.0"
+     "fixed": "4.7.9",
+     "introduced": "4.0.0"
     }
    ],
-   "severity": "MODERATE",
-   "summary": "Axios: CRLF Injection in multipart/form-data body via unsanitized blob.type in formDataToStream",
+   "severity": "LOW",
+   "summary": "Handlebars.js has a Property Access Validation Bypass in container.lookup",
    "versions": []
   },
   {
@@ -1301,6 +1299,23 @@
    ],
    "severity": "LOW",
    "summary": "Forge: verifyCertificateChain() removes trusted CA certificates with the same subject from the CA store",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2025-47935"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-44fp-w29j-9vj5",
+   "package": "multer",
+   "ranges": [
+    {
+     "fixed": "2.0.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Multer vulnerable to Denial of Service via memory leaks from unclosed streams",
    "versions": []
   },
   {
@@ -1738,23 +1753,6 @@
   },
   {
    "aliases": [
-    "CVE-2025-58754"
-   ],
-   "ecosystem": "npm",
-   "id": "GHSA-4hjh-wcwx-xvwj",
-   "package": "axios",
-   "ranges": [
-    {
-     "fixed": "1.12.0",
-     "introduced": "1.0.0"
-    }
-   ],
-   "severity": "HIGH",
-   "summary": "Axios is vulnerable to DoS attack through lack of data size check",
-   "versions": []
-  },
-  {
-   "aliases": [
     "CVE-2026-82417"
    ],
    "ecosystem": "npm",
@@ -2072,6 +2070,40 @@
    ],
    "severity": "HIGH",
    "summary": "js-yaml: YAML merge-key chains can force quadratic CPU consumption",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-82333"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-535w-7cp7-47q4",
+   "package": "multer",
+   "ranges": [
+    {
+     "fixed": "2.3.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "multer vulnerable to Denial of Service via oversized array index in field names",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-3520"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-5528-5vmv-3xc2",
+   "package": "multer",
+   "ranges": [
+    {
+     "fixed": "2.1.1",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Multer Vulnerable to Denial of Service via Uncontrolled Recursion",
    "versions": []
   },
   {
@@ -3251,6 +3283,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-5079"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-72gw-mp4g-v24j",
+   "package": "multer",
+   "ranges": [
+    {
+     "fixed": "2.2.0",
+     "introduced": "1.0.0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Multer vulnerable to Denial of Service via deeply nested field names",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-24001"
    ],
    "ecosystem": "npm",
@@ -3329,6 +3378,23 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2021-23383"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-765h-qjxv-5f44",
+   "package": "handlebars",
+   "ranges": [
+    {
+     "fixed": "4.7.7",
+     "introduced": "0"
+    }
+   ],
+   "severity": "CRITICAL",
+   "summary": "Prototype Pollution in handlebars",
+   "versions": []
   },
   {
    "aliases": [
@@ -3506,6 +3572,21 @@
    ],
    "severity": "HIGH",
    "summary": "minimatch has ReDoS: matchOne() combinatorial backtracking via multiple non-adjacent GLOBSTAR segments",
+   "versions": []
+  },
+  {
+   "aliases": [],
+   "ecosystem": "npm",
+   "id": "GHSA-7rx3-28cr-v5wh",
+   "package": "handlebars",
+   "ranges": [
+    {
+     "fixed": "4.7.9",
+     "introduced": "4.6.0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Handlebars.js has a Prototype Method Access Control Gap via Missing __lookupSetter__ Blocklist Entry",
    "versions": []
   },
   {
@@ -4020,23 +4101,6 @@
   },
   {
    "aliases": [
-    "CVE-2024-39338"
-   ],
-   "ecosystem": "npm",
-   "id": "GHSA-8hc4-vh64-cxmj",
-   "package": "axios",
-   "ranges": [
-    {
-     "fixed": "1.7.4",
-     "introduced": "1.3.2"
-    }
-   ],
-   "severity": "HIGH",
-   "summary": "Server-Side Request Forgery in axios",
-   "versions": []
-  },
-  {
-   "aliases": [
     "CVE-2026-119188"
    ],
    "ecosystem": "npm",
@@ -4102,6 +4166,23 @@
     "5.4b1",
     "5.4b2"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2026-106446"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-8r5x-fm3f-whwj",
+   "package": "handlebars",
+   "ranges": [
+    {
+     "fixed": "4.7.10",
+     "introduced": "4.0.0"
+    }
+   ],
+   "severity": "CRITICAL",
+   "summary": "Handlebars: JavaScript Injection via AST Type Confusion in compile (bypass of CVE-2026-33937)",
+   "versions": []
   },
   {
    "aliases": [
@@ -4248,19 +4329,19 @@
   },
   {
    "aliases": [
-    "CVE-2026-101902"
+    "CVE-2026-33939"
    ],
    "ecosystem": "npm",
-   "id": "GHSA-9fr6-4gfg-395g",
-   "package": "axios",
+   "id": "GHSA-9cx6-37pm-9jff",
+   "package": "handlebars",
    "ranges": [
     {
-     "fixed": "0.34.0",
-     "introduced": "0.27.2"
+     "fixed": "4.7.9",
+     "introduced": "4.0.0"
     }
    ],
-   "severity": "MODERATE",
-   "summary": "Axios: Prototype-Pollution Gadget in the Default Instance Allows Inherited Object.prototype.method to Override HTTP Method",
+   "severity": "HIGH",
+   "summary": "Handlebars.js has Denial of Service via Malformed Decorator Syntax in Template Compilation",
    "versions": []
   },
   {
@@ -5079,6 +5160,23 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2021-23369"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-f2jv-r9rf-7988",
+   "package": "handlebars",
+   "ranges": [
+    {
+     "fixed": "4.7.7",
+     "introduced": "0"
+    }
+   ],
+   "severity": "CRITICAL",
+   "summary": "Remote code execution in handlebars when compiling templates",
+   "versions": []
   },
   {
    "aliases": [
@@ -6393,23 +6491,6 @@
   },
   {
    "aliases": [
-    "CVE-2026-101904"
-   ],
-   "ecosystem": "npm",
-   "id": "GHSA-j8rh-479h-cp32",
-   "package": "axios",
-   "ranges": [
-    {
-     "fixed": "1.20.0",
-     "introduced": "1.0.0"
-    }
-   ],
-   "severity": "MODERATE",
-   "summary": "Axios: Header Injection via Inherited headers After Minimal Interceptor",
-   "versions": []
-  },
-  {
-   "aliases": [
     "CVE-2026-125334"
    ],
    "ecosystem": "npm",
@@ -7101,6 +7182,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-106445"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-p8wg-vrv2-v86f",
+   "package": "handlebars",
+   "ranges": [
+    {
+     "fixed": "4.7.10",
+     "introduced": "3.0.0"
+    }
+   ],
+   "severity": "CRITICAL",
+   "summary": "Handlebars: JavaScript Injection via Own Property Check Bypass",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-44487"
    ],
    "ecosystem": "npm",
@@ -7405,23 +7503,6 @@
   },
   {
    "aliases": [
-    "CVE-2026-67312"
-   ],
-   "ecosystem": "npm",
-   "id": "GHSA-pmv8-rq9r-6j72",
-   "package": "axios",
-   "ranges": [
-    {
-     "fixed": "0.33.0",
-     "introduced": "0.28.0"
-    }
-   ],
-   "severity": "MODERATE",
-   "summary": "Axios: Deep formToJSON Key Recursion Can Cause Denial of Service",
-   "versions": []
-  },
-  {
-   "aliases": [
     "CVE-2026-42043"
    ],
    "ecosystem": "npm",
@@ -7677,40 +7758,6 @@
   },
   {
    "aliases": [
-    "CVE-2026-8723"
-   ],
-   "ecosystem": "npm",
-   "id": "GHSA-q8mj-m7cp-5q26",
-   "package": "qs",
-   "ranges": [
-    {
-     "fixed": "6.15.2",
-     "introduced": "6.11.1"
-    }
-   ],
-   "severity": "MODERATE",
-   "summary": "qs has a remotely triggerable DoS: qs.stringify crashes with TypeError on null/undefined entries in comma-format arrays when encodeValuesOnly is set",
-   "versions": []
-  },
-  {
-   "aliases": [
-    "CVE-2026-42264"
-   ],
-   "ecosystem": "npm",
-   "id": "GHSA-q8qp-cvcw-x6jj",
-   "package": "axios",
-   "ranges": [
-    {
-     "fixed": "1.15.2",
-     "introduced": "1.0.0"
-    }
-   ],
-   "severity": "HIGH",
-   "summary": "Axios has prototype pollution read-side gadgets in HTTP adapter that allow credential injection and request hijacking",
-   "versions": []
-  },
-  {
-   "aliases": [
     "CVE-2026-44431",
     "PYSEC-2026-141"
    ],
@@ -7805,6 +7852,23 @@
    ],
    "severity": "HIGH",
    "summary": "decode-uri-component vulnerable to denial of service via quadratic replacement of percent-encoded runs",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-77063"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-qvfw-j98x-7q72",
+   "package": "multer",
+   "ranges": [
+    {
+     "fixed": "2.3.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "LOW",
+   "summary": "multer vulnerable to file size limit bypass via async fileFilter race condition",
    "versions": []
   },
   {
@@ -8052,6 +8116,23 @@
    ],
    "severity": "LOW",
    "summary": "body-parser vulnerable to denial of service when invalid limit value silently disables size enforcement",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-2359"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-v52c-386h-88mc",
+   "package": "multer",
+   "ranges": [
+    {
+     "fixed": "2.1.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Multer vulnerable to Denial of Service via resource exhaustion",
    "versions": []
   },
   {
@@ -8509,6 +8590,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-77078"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-wc9g-mqfw-jrwm",
+   "package": "multer",
+   "ranges": [
+    {
+     "fixed": "2.3.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "multer vulnerable to Denial of Service via crafted multipart field names",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2020-26235",
     "RUSTSEC-2020-0071"
    ],
@@ -8683,6 +8781,23 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2022-24434"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-wm7h-9275-46v2",
+   "package": "dicer",
+   "ranges": [
+    {
+     "introduced": "0",
+     "last_affected": "0.3.1"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Crash in HeaderParser in dicer",
+   "versions": []
   },
   {
    "aliases": [
@@ -8972,6 +9087,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-3304"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-xf7r-hgr6-v32p",
+   "package": "multer",
+   "ranges": [
+    {
+     "fixed": "2.1.0",
+     "introduced": "0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Multer vulnerable to Denial of Service via incomplete cleanup",
+   "versions": []
+  },
+  {
+   "aliases": [
     "BIT-pillow-2026-112901",
     "CVE-2026-112901",
     "PYSEC-2026-4335"
@@ -9116,6 +9248,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-33940"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-xhpv-hc6g-r9c6",
+   "package": "handlebars",
+   "ranges": [
+    {
+     "fixed": "4.7.9",
+     "introduced": "4.0.0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Handlebars.js has JavaScript Injection via AST Type Confusion when passing an object as dynamic partial",
+   "versions": []
+  },
+  {
+   "aliases": [
     "BIT-pillow-2026-59197",
     "CVE-2026-59197",
     "PYSEC-2026-3454"
@@ -9242,6 +9391,23 @@
   },
   {
    "aliases": [
+    "CVE-2026-33941"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-xjpj-3mr7-gcpf",
+   "package": "handlebars",
+   "ranges": [
+    {
+     "fixed": "4.7.9",
+     "introduced": "4.0.0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Handlebars.js has JavaScript Injection in CLI Precompiler via Unescaped Names and Options",
+   "versions": []
+  },
+  {
+   "aliases": [
     "CVE-2026-54466"
    ],
    "ecosystem": "npm",
@@ -9321,6 +9487,23 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2026-106444"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-xw65-4hp5-5hc7",
+   "package": "handlebars",
+   "ranges": [
+    {
+     "fixed": "4.7.10",
+     "introduced": "4.0.0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Handlebars: JavaScript Injection via Unsafe Inline Embedding of Precompiled Templates",
+   "versions": []
   },
   {
    "aliases": [
@@ -9493,7 +9676,194 @@
     "9.4.0",
     "9.5.0"
    ]
+  },
+  {
+   "aliases": [
+    "CVE-2026-44494"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-35jp-ww65-95wh",
+   "package": "axios",
+   "ranges": [
+    {
+     "fixed": "1.16.0",
+     "introduced": "1.0.0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "axios Vulnerable to Full Man-in-the-Middle via Prototype Pollution Gadget in `config.proxy`",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-42044"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-3w6x-2g7m-8v23",
+   "package": "axios",
+   "ranges": [
+    {
+     "fixed": "1.15.2",
+     "introduced": "1.0.0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Axios: Invisible JSON Response Tampering via Prototype Pollution Gadget in `parseReviver`",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-67313"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-42h9-826w-cgv3",
+   "package": "axios",
+   "ranges": [
+    {
+     "fixed": "0.33.0",
+     "introduced": "0.28.0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Axios: Excessive recursion in formDataToJSON can cause denial of service",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-42037"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-445q-vr5w-6q77",
+   "package": "axios",
+   "ranges": [
+    {
+     "fixed": "1.15.1",
+     "introduced": "1.0.0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Axios: CRLF Injection in multipart/form-data body via unsanitized blob.type in formDataToStream",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2025-58754"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-4hjh-wcwx-xvwj",
+   "package": "axios",
+   "ranges": [
+    {
+     "fixed": "1.12.0",
+     "introduced": "1.0.0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Axios is vulnerable to DoS attack through lack of data size check",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2024-39338"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-8hc4-vh64-cxmj",
+   "package": "axios",
+   "ranges": [
+    {
+     "fixed": "1.7.4",
+     "introduced": "1.3.2"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Server-Side Request Forgery in axios",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-101902"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-9fr6-4gfg-395g",
+   "package": "axios",
+   "ranges": [
+    {
+     "fixed": "0.34.0",
+     "introduced": "0.27.2"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Axios: Prototype-Pollution Gadget in the Default Instance Allows Inherited Object.prototype.method to Override HTTP Method",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-101904"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-j8rh-479h-cp32",
+   "package": "axios",
+   "ranges": [
+    {
+     "fixed": "1.20.0",
+     "introduced": "1.0.0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Axios: Header Injection via Inherited headers After Minimal Interceptor",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-67312"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-pmv8-rq9r-6j72",
+   "package": "axios",
+   "ranges": [
+    {
+     "fixed": "0.33.0",
+     "introduced": "0.28.0"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "Axios: Deep formToJSON Key Recursion Can Cause Denial of Service",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-8723"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-q8mj-m7cp-5q26",
+   "package": "qs",
+   "ranges": [
+    {
+     "fixed": "6.15.2",
+     "introduced": "6.11.1"
+    }
+   ],
+   "severity": "MODERATE",
+   "summary": "qs has a remotely triggerable DoS: qs.stringify crashes with TypeError on null/undefined entries in comma-format arrays when encodeValuesOnly is set",
+   "versions": []
+  },
+  {
+   "aliases": [
+    "CVE-2026-42264"
+   ],
+   "ecosystem": "npm",
+   "id": "GHSA-q8qp-cvcw-x6jj",
+   "package": "axios",
+   "ranges": [
+    {
+     "fixed": "1.15.2",
+     "introduced": "1.0.0"
+    }
+   ],
+   "severity": "HIGH",
+   "summary": "Axios has prototype pollution read-side gadgets in HTTP adapter that allow credential injection and request hijacking",
+   "versions": []
   }
  ],
- "source": "osv.dev"
+ "source": "osv.dev (workspace lockfiles + examples/candidates lockfiles), snapshot 2026-11-29"
 }
