@@ -1,0 +1,59 @@
+1
+00:00:00,350 --> 00:00:04,468
+Every software team builds on ready-made building blocks, called packages.
+
+2
+00:00:04,868 --> 00:00:09,570
+When a security flaw is found in one of them, every project that uses it is at risk.
+
+3
+00:00:09,971 --> 00:00:13,853
+But which projects? Finding out by hand is slow, and easy to get wrong.
+
+4
+00:00:14,616 --> 00:00:19,905
+Blast tells you in seconds which of your projects are affected, and the one upgrade that fixes them.
+
+5
+00:00:20,305 --> 00:00:25,634
+Here, a flaw is found in a popular package called lodash. 3 of your 5 projects use it.
+
+6
+00:00:26,034 --> 00:00:29,053
+And one upgrade, to its fixed version, repairs all three.
+
+7
+00:00:29,816 --> 00:00:36,748
+How does it work? Blast reads what each project is built from, and connects it all in one graph: a map of what uses what.
+
+8
+00:00:37,148 --> 00:00:40,134
+So one question finds every project a flaw can reach.
+
+9
+00:00:40,534 --> 00:00:45,412
+It is built on Relate, Neo4j's graph database, and runs on your own computer.
+
+10
+00:00:46,149 --> 00:00:53,851
+Blast also shows why a project is affected: the exact path to the flaw, even when it is buried deep inside other packages.
+
+11
+00:00:54,616 --> 00:00:59,092
+It can check any upgrade before you make it, and warn you if it would bring in new flaws.
+
+12
+00:00:59,850 --> 00:01:05,438
+And you can explore it yourself. In the real tool, click a project, and its path to the flaw lights up.
+
+13
+00:01:06,183 --> 00:01:09,627
+AI assistants can ask Blast too, before they change your code.
+
+14
+00:01:10,383 --> 00:01:15,405
+Blast: know which projects a security flaw affects, and the one upgrade that fixes them.
+
+15
+00:01:15,805 --> 00:01:18,000
+It is free and open source. Try it.

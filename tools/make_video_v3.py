@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Build docs/video/blast-demo-<ver>.mp4 (+ .srt, narration-<ver>.txt) for ver = v3 (default) or v4: animated diagrams
+"""Build docs/video/blast-demo-<ver>.mp4 (+ .srt, narration-<ver>.txt) for ver = v3 (default), v4 or v5: animated diagrams
 drawn in tools/video_<ver>.html, filled with numbers parsed from live `blast` output, plus the real viewer driven with a
 visible cursor. The script and its timing knobs live in tools/narration_<ver>.py.
 
 From the repo root:
  1. voice (Kokoro-82M, local): see tools/tts_kokoro.py, argument <ver>  -> one wav per sentence in build/cache/tts
- 2. uv run --with playwright python tools/make_video_v3.py [v4]       (add --stills for one PNG per beat in build/<ver>/stills)
+ 2. uv run --with playwright python tools/make_video_v3.py [v4|v5]    (add --stills for one PNG per beat in build/<ver>/stills)
 The build is incremental: sentences and rendered scenes are cached under build/cache by content hash, so a rerun only
 synthesises the sentences and renders the scenes that changed, then joins the scene files without re-encoding.
 Everything on screen is original: HTML/SVG rendered by Chromium frame by frame (CSS animations seeked to the frame time,
@@ -22,7 +22,8 @@ B = ROOT / "build" / VER; CACHE = ROOT / "build" / "cache"; OUT = ROOT / "docs" 
 W, H, FPS, SR = 1920, 1080, 30, 24000
 LEAD, GAP, TAIL = getattr(N, "PAUSES", (0.5, 0.35, 0.7))  # silence before the first beat, between beats, after the last one
 EXTRA = getattr(N, "EXTRA", {"hook": 1.4, "graph": 0.8, "viz": 1.6, "end": 3.0})  # extra hold per scene (the end card stays 3 s)
-CLICKS = getattr(N, "VIZ_CLICKS", (0.9, 2.7))  # seconds into the viewer's second beat when the cursor clicks
+CLICKS = getattr(N, "VIZ_CLICKS", (0.9, 2.7))  # seconds into the viewer's last beat when the cursor clicks
+PRE = getattr(N, "VIZ_PRESELECT", False)       # v5: the package is picked off camera, the only click shown is a project
 ORDER = ["webshop", "admin-portal", "legacy-build", "ml-api", "cli-tool"]
 DIFF = "blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json --fail-on-new"
 PY_CULPRIT = r'''
@@ -150,7 +151,7 @@ def render(D, tl, stills):
     the code that draws it (`blast viz` orders some lists differently on each run, so its output cannot be the key)."""
     page = (ROOT / f"tools/video_{VER}.html").read_text(); block = r'<section class="scene" id="(\w+)">.*?</section>'
     shared = re.sub(block, "", page, flags=re.S); sect = {m[1]: m[0] for m in re.finditer(block, page, re.S)}
-    viewer = [hashlib.sha1((ROOT / f).read_bytes()).hexdigest() for f in ("data/blast.rl", "src/relate_blast/viz.py")] + [CLICKS]
+    viewer = [hashlib.sha1((ROOT / f).read_bytes()).hexdigest() for f in ("data/blast.rl", "src/relate_blast/viz.py")] + [CLICKS] + ([PRE, getattr(N, "VIZ_START", 0)] if PRE else [])
     seg = {n: CACHE / "scenes" / f"{VER}-{n}-{digest(shared, sect[n], D, sc['dur'], sc['beats'], W, H, FPS, viewer if n == 'viz' else 0)}.mp4" for n, sc in tl.items()}
     todo = [n for n in tl if stills or not seg[n].exists()]
     print("render:", ", ".join(todo) or "nothing, every scene is cached", flush=True)
@@ -165,15 +166,18 @@ def render(D, tl, stills):
         def load():
             pg.evaluate("u => new Promise(r => { const f = document.querySelector('#viewer'); f.onload = r; f.src = u; })", viz.as_uri() + f"?{load.n}"); load.n += 1
         load.n = 0; clicks, cursor = [], lambda t: None
+        chip = lambda: fr.locator(".chip", has_text="lodash@4.17.15")
+        pick = lambda c: chip().evaluate("e => e.click()") if PRE else pg.mouse.click(*c)
         viz = B / "viz.html"
         if "viz" in todo:  # dry run of the viewer clicks: find the targets (the second exists only after the first click) and prove the path works
             sh(f"blast viz -o {viz}"); pg.evaluate("render('viz', 0)"); load()
-            c1 = mid(fr.locator(".chip", has_text="lodash@4.17.15").bounding_box()); pg.mouse.click(*c1)
+            c1 = mid(chip().bounding_box()); pick(c1)
             c2 = mid(fr.locator("#g g.node", has_text="admin-portal").locator("rect").bounding_box()); pg.mouse.click(*c2)
             fixb = fr.locator(".step.fix").bounding_box(); c3 = (fixb["x"] - 34, fixb["y"] + fixb["height"] / 2)  # rest beside the candidate fix, covering nothing
+            if PRE: c3 = (c2[0] - 170, c2[1] + 110)  # zoomed in on the graph: step off the node so the lit path stays visible
             assert "upgrade lodash to 4.18.0" in fr.locator("#detail").inner_text().replace("\n", " "), "viewer click path changed"
-            vb = tl["viz"]["beats"]; t1 = vb[1]["t0"] + CLICKS[0]; t2 = vb[1]["t0"] + CLICKS[1]; p0 = (1500.0, 840.0); clicks = [(t1, c1), (t2, c2)]
-            keys = [(0, p0), (t1 - 1.4, p0), (t1, c1), (t1 + 0.5, c1), (t2, c2), (t2 + 0.7, c2), (t2 + 1.9, c3), (99, c3)]
+            t0 = tl["viz"]["beats"][-1]["t0"]; p0 = getattr(N, "VIZ_START", (1500.0, 840.0)); clicks = [(t0 + dt, c) for dt, c in zip(CLICKS, [c2] if PRE else [c1, c2])]
+            keys = [(0, p0), (clicks[0][0] - 1.4, p0)] + [k for t, c in clicks for k in ((t, c), (t + (0.5 if c is c1 else 0.7), c))] + [(clicks[-1][0] + 1.9, c3), (99, c3)]
 
             def cursor(t):
                 (ta, a), (tb, b) = next((k0, k1) for k0, k1 in zip(keys, keys[1:]) if t < k1[0]); e = ease((t - ta) / (tb - ta))
@@ -184,7 +188,9 @@ def render(D, tl, stills):
             frames = sorted({min(n - 1, round((b["t1"] + 0.1) * FPS)) for b in sc["beats"]} | {n - 1}) if stills else range(n)
             enc = None if stills else subprocess.Popen([FFMPEG, "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "png", "-i", "-",
                                                         "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-f", "mp4", str(part)], stdin=subprocess.PIPE)
-            if name == "viz": load()
+            if name == "viz":
+                pg.evaluate("render('viz', 0)"); load()  # show the scene first: the viewer measures its labels when it draws
+                if PRE: pick(None)
             for k in frames:
                 t = k / FPS
                 while due and t >= due[0][0]: pg.mouse.click(*due.pop(0)[1])

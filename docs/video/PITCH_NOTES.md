@@ -103,3 +103,47 @@ Build: `tools/tts_kokoro.py v4`, then `tools/make_video_v3.py v4` (script in `to
 `tools/video_v4.html`). The build is incremental: every sentence and every rendered scene is cached under
 `build/cache` by a hash of its inputs, and the scenes are joined without re-encoding. Measured on this machine:
 full build 165 s, rebuild after changing one sentence 21 s, rebuild with no change 3 s.
+
+## v5: one story, three numbers, three terms
+
+Owner feedback on v4: still too technical, with numbers and terms that appear out of nowhere. The judges know
+nothing about the project and watch once, so every scene was tested against "would a first-time viewer get this in
+one watch?". v5 is a new, shorter video (1:21, 187 words); v3 and v4 stay as they are.
+
+- **One message**, said in the second scene and again on the end card: a security flaw in one package, which of
+  your projects it affects, the one upgrade that fixes them.
+- **Order**: who has the problem and why it hurts (no product name), then the product and its one-line value,
+  then how, then three things it also does, then the value again.
+- **Three numbers**: 3 of your 5 projects, 1 upgrade. Gone: package, advisory and exposure counts, the fix-plan
+  figures, version numbers, the CVE number, the tool count.
+- **Three terms**, each explained as it appears: package ("ready-made building blocks"), upgrade ("switch the
+  package to its fixed version"), graph ("a map of what uses what"). Relate is named once in the voice ("built on
+  Relate, Neo4j's graph database") and once on the end card. No Cypher, lockfile, transitive, scanner or MCP.
+- **Pictures instead of terminals**: five project tiles made of package blocks; the same blocks fly apart into the
+  graph; a path of unnamed circles; two clusters of dots. The only real-product footage is six seconds of the
+  viewer, zoomed in on its graph and labelled "the real tool".
+- **No inside references**: project names appear only inside the real viewer; "lodash" is introduced as "a popular
+  package" and is the only package named.
+
+| Time | Scene | Voice | On screen |
+|---|---|---|---|
+| 0:00-0:14 | Problem | Teams build on packages; a flaw in one puts every project that uses it at risk; which ones? | five project tiles of package blocks, a "security flaw found" card, a question mark on every tile |
+| 0:14-0:30 | Answer | Blast tells you which projects are affected and the one upgrade that fixes them; here, lodash | the three tiles that use lodash turn red, "3 of your 5 projects use it", then "1 upgrade fixes all three" and the blocks turn blue |
+| 0:30-0:46 | How | It connects what every project is built from into one graph; one question finds every project a flaw can reach; built on Relate | the tiles' blocks move into a graph, red lines run from the flawed package to its three projects, then the Relate line |
+| 0:46-0:54 | Why | It shows the exact path to the flaw, even when buried inside other packages | your project, five unnamed packages, the package with a flaw |
+| 0:54-0:59 | Check | It can check any upgrade before you make it | blue dots (flaws it fixes) against more red dots (new flaws it brings in) |
+| 0:59-1:06 | The real tool | Click a project and its path to the flaw lights up | the real viewer, one click |
+| 1:06-1:10 | AI | AI assistants can ask Blast too | a question bubble and Blast's answer |
+| 1:10-1:21 | End card | The value again; free and open source | name, value line, repository URL, "Built on Relate" |
+
+What is real: the tiles are the five example projects with their direct packages from the graph; "3 of 5" and the
+fixed version come from `blast check lodash` and `blast fix`; the path has the length of the real
+`blast why decode-uri-component` chain; the dots are the 15 resolved and 28 introduced advisories of the real
+`blast diff`; the AI answer restates the real `check_blast_radius` result (exposed, 3 projects, a fixed version).
+`collect()` in the build script still asserts each of these against live output.
+
+Pauses, measured with `silencedetect`: 0.42 to 0.45 s between sentences, 0.76 to 0.81 s at scene changes (longest
+gap 0.81 s), then the 3.4 s hold on the end card.
+
+Build: `tools/tts_kokoro.py v5`, then `tools/make_video_v3.py v5` (script in `tools/narration_v5.py`, stage in
+`tools/video_v5.html`). Same incremental cache as v4: full build 110 s, no-change rebuild 3 s.
