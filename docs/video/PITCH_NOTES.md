@@ -147,3 +147,18 @@ gap 0.81 s), then the 3.4 s hold on the end card.
 
 Build: `tools/tts_kokoro.py v5`, then `tools/make_video_v3.py v5` (script in `tools/narration_v5.py`, stage in
 `tools/video_v5.html`). Same incremental cache as v4: full build 110 s, no-change rebuild 3 s.
+
+## v6: two voice fixes
+
+v6 is v5 with the same pictures and the same words; only two sentences of the voice changed (owner listening notes).
+
+1. **"which projects"** (0:10 and 1:12). After "which", Kokoro's text front end tags "projects" as the verb and says
+   pro-JECTS (`pɹəʤˈɛkts`). In the sentences that sounded right it uses the noun, PRO-jects (`pɹˈɑʤˌɛkts`). v6 pins
+   those noun phonemes in both sentences with an override, the same way "lodash" is pinned.
+2. **Closing sentence** (1:10). Its first phrase, up to the comma, is 0.8 of a semitone lower: resampled down, then
+   `atempo` restores the length (measured on the clip: -0.7 semitones, 3.04 s before and 3.03 s after). The cut sits
+   in the middle of the comma pause, so the join is silent.
+
+Build: `tools/tts_kokoro.py v6`, then `tools/make_video_v3.py v6`. `tools/narration_v6.py` imports the v5 script,
+swaps the two sentences and sets `STAGE = "v5"`, so the build reuses the v5 stage and its cached scenes: 2 sentences
+synthesised, 2 of 8 scenes rendered, 31 s.

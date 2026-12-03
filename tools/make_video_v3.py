@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Build docs/video/blast-demo-<ver>.mp4 (+ .srt, narration-<ver>.txt) for ver = v3 (default), v4 or v5: animated diagrams
-drawn in tools/video_<ver>.html, filled with numbers parsed from live `blast` output, plus the real viewer driven with a
+"""Build docs/video/blast-demo-<ver>.mp4 (+ .srt, narration-<ver>.txt) for ver = v3 (default) to v6: animated diagrams
+drawn in tools/video_<ver>.html (v6 reuses the v5 stage), filled with numbers parsed from live `blast` output, plus the real viewer driven with a
 visible cursor. The script and its timing knobs live in tools/narration_<ver>.py.
 
 From the repo root:
  1. voice (Kokoro-82M, local): see tools/tts_kokoro.py, argument <ver>  -> one wav per sentence in build/cache/tts
- 2. uv run --with playwright python tools/make_video_v3.py [v4|v5]    (add --stills for one PNG per beat in build/<ver>/stills)
+ 2. uv run --with playwright python tools/make_video_v3.py [v4|v5|v6] (add --stills for one PNG per beat in build/<ver>/stills)
 The build is incremental: sentences and rendered scenes are cached under build/cache by content hash, so a rerun only
 synthesises the sentences and renders the scenes that changed, then joins the scene files without re-encoding.
 Everything on screen is original: HTML/SVG rendered by Chromium frame by frame (CSS animations seeked to the frame time,
@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent; os.chdir(ROOT)
 os.environ["PATH"] = f"{ROOT / '.venv/bin'}:{os.environ['PATH']}"; sys.path.insert(0, str(ROOT / "tools"))
 VER = next((a for a in sys.argv[1:] if not a.startswith("-")), "v3"); N = importlib.import_module(f"narration_{VER}"); NARR = N.NARR
 
+STAGE = getattr(N, "STAGE", VER)  # which tools/video_<stage>.html draws the scenes; a version that only changes the voice shares one
 B = ROOT / "build" / VER; CACHE = ROOT / "build" / "cache"; OUT = ROOT / "docs" / "video"; FFMPEG = shutil.which("ffmpeg")
 W, H, FPS, SR = 1920, 1080, 30, 24000
 LEAD, GAP, TAIL = getattr(N, "PAUSES", (0.5, 0.35, 0.7))  # silence before the first beat, between beats, after the last one
@@ -56,8 +57,8 @@ asyncio.run(main())
 def digest(*parts): return hashlib.sha1(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def clip(spoken):  # the same key tools/tts_kokoro.py writes: text (with its phoneme overrides), voice, speed, trim
-    return CACHE / "tts" / f"{digest(spoken, N.VOICE, N.SPEED, getattr(N, 'TRIM', False))}.wav"
+def clip(spoken):  # the same key tools/tts_kokoro.py writes: text (with its phoneme overrides), voice, speed, trim, pitch shift if any
+    pitch = getattr(N, "PITCH", {}); return CACHE / "tts" / f"{digest(spoken, N.VOICE, N.SPEED, getattr(N, 'TRIM', False), *([pitch[spoken]] if spoken in pitch else []))}.wav"
 
 
 def sh(cmd):
@@ -149,10 +150,10 @@ def render(D, tl, stills):
     """Render the scenes whose cached file is missing and return scene -> video file. A scene's key covers what can change
     its pixels: its own <section>, the shared CSS/JS, the data, its timings and captions, and for the viewer the store and
     the code that draws it (`blast viz` orders some lists differently on each run, so its output cannot be the key)."""
-    page = (ROOT / f"tools/video_{VER}.html").read_text(); block = r'<section class="scene" id="(\w+)">.*?</section>'
+    page = (ROOT / f"tools/video_{STAGE}.html").read_text(); block = r'<section class="scene" id="(\w+)">.*?</section>'
     shared = re.sub(block, "", page, flags=re.S); sect = {m[1]: m[0] for m in re.finditer(block, page, re.S)}
     viewer = [hashlib.sha1((ROOT / f).read_bytes()).hexdigest() for f in ("data/blast.rl", "src/relate_blast/viz.py")] + [CLICKS] + ([PRE, getattr(N, "VIZ_START", 0)] if PRE else [])
-    seg = {n: CACHE / "scenes" / f"{VER}-{n}-{digest(shared, sect[n], D, sc['dur'], sc['beats'], W, H, FPS, viewer if n == 'viz' else 0)}.mp4" for n, sc in tl.items()}
+    seg = {n: CACHE / "scenes" / f"{STAGE}-{n}-{digest(shared, sect[n], D, sc['dur'], sc['beats'], W, H, FPS, viewer if n == 'viz' else 0)}.mp4" for n, sc in tl.items()}
     todo = [n for n in tl if stills or not seg[n].exists()]
     print("render:", ", ".join(todo) or "nothing, every scene is cached", flush=True)
     if not todo: return seg
@@ -160,7 +161,7 @@ def render(D, tl, stills):
     (B / "stills").mkdir(exist_ok=True); (CACHE / "scenes").mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         br = p.chromium.launch(); pg = br.new_page(viewport={"width": W, "height": H})
-        pg.goto((ROOT / f"tools/video_{VER}.html").as_uri()); pg.evaluate("([d, t]) => init(d, t)", [D, tl])
+        pg.goto((ROOT / f"tools/video_{STAGE}.html").as_uri()); pg.evaluate("([d, t]) => init(d, t)", [D, tl])
         fr = pg.frame_locator("#viewer"); mid = lambda b: (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
 
         def load():
