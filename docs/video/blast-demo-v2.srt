@@ -1,0 +1,127 @@
+1
+00:00:00,400 --> 00:00:03,737
+Your scanner says two hundred eight vulnerabilities.
+
+2
+00:00:03,737 --> 00:00:07,074
+Which one upgrade fixes the most, across every repo?
+
+3
+00:00:08,466 --> 00:00:12,243
+Webshop and admin-portal pin the same express and lodash.
+
+4
+00:00:12,243 --> 00:00:17,213
+Blast loads every lockfile into Relate, Neo4j's embedded graph database, so
+
+5
+00:00:17,213 --> 00:00:20,791
+each package is one node with both projects behind it.
+
+6
+00:00:21,899 --> 00:00:23,853
+Here is a greedy upgrade plan.
+
+7
+00:00:23,853 --> 00:00:27,239
+Express covers twenty-six exposures, lodash fifteen.
+
+8
+00:00:27,239 --> 00:00:30,690
+Two bumps could address forty-one across three repos,
+
+9
+00:00:30,690 --> 00:00:33,424
+if the new express drops its old children.
+
+10
+00:00:34,533 --> 00:00:37,908
+Lockfiles and advisories become one Relate graph.
+
+11
+00:00:37,908 --> 00:00:41,283
+Query it from the command line, MCP, or a viewer.
+
+12
+00:00:42,899 --> 00:00:46,731
+Five projects, three ecosystems, seven hundred sixty-five
+
+13
+00:00:46,731 --> 00:00:50,428
+package versions, two hundred twenty-six advisories, in
+
+14
+00:00:50,428 --> 00:00:53,452
+one seven hundred fifty kilobyte Relate file.
+
+15
+00:00:53,452 --> 00:00:54,125
+No server.
+
+16
+00:00:55,233 --> 00:00:56,386
+Why am I exposed?
+
+17
+00:00:56,386 --> 00:01:00,996
+This advisory is five hops below webpack-dev-server in legacy-build:
+
+18
+00:01:00,996 --> 00:01:04,658
+a variable-length Cypher path query, walked backwards.
+
+19
+00:01:05,766 --> 00:01:06,831
+Before you merge:
+
+20
+00:01:06,831 --> 00:01:09,962
+this batch upgrade resolves fifteen advisories but
+
+21
+00:01:09,962 --> 00:01:13,094
+introduces twenty-eight more, per the loaded feed.
+
+22
+00:01:13,094 --> 00:01:15,975
+Axios one point six accounts for most of them.
+
+23
+00:01:15,975 --> 00:01:17,791
+The same command can gate CI.
+
+24
+00:01:18,900 --> 00:01:22,023
+It also ships as an MCP server, so your coding
+
+25
+00:01:22,023 --> 00:01:25,826
+agent checks the blast radius before editing a lockfile.
+
+26
+00:01:25,826 --> 00:01:28,475
+Read-only Cypher is enforced by Relate.
+
+27
+00:01:29,566 --> 00:01:32,735
+And the blast radius itself, severity by colour.
+
+28
+00:01:32,735 --> 00:01:35,574
+Pick lodash, then click admin-portal to see
+
+29
+00:01:35,574 --> 00:01:37,819
+its chain and a candidate upgrade.
+
+30
+00:01:37,819 --> 00:01:38,941
+Offline, no keys.
+
+31
+00:01:40,333 --> 00:01:43,362
+Clone it, run pip install, then blast shared.
+
+32
+00:01:43,362 --> 00:01:43,833
+Thanks!
