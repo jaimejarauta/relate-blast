@@ -1,0 +1,15 @@
+Monday morning. A new advisory hits lodash. You own five repos. Which ones are exposed? And which one upgrade fixes the most? Blast answers in one command.
+
+A scanner gives you one list per repo. Blast loads every lock file into one graph. Now lodash is a single node, with three repos behind it. It runs on Relate, Neo4j's embedded graph database. One file, no server.
+
+First: fix the most with the fewest upgrades. Express could clear twenty-six exposures, and lodash fifteen. Four upgrades could cover one hundred and forty-two of two hundred and eight.
+
+Second: why am I exposed? A scanner names one package. Blast shows the whole chain. Five levels below webpack dev server. One Cypher path query.
+
+Third: check an upgrade before you merge. This one resolves fifteen advisories, but introduces twenty-eight. Almost all come from axios one point six. The same check can fail your C I.
+
+Blast is also an M C P server for coding agents. Before editing a lock file, the agent asks for the blast radius. The graph answers: exposed in three repos, fixed in four point eighteen.
+
+And this is the real viewer. Pick lodash. Click a repo to see its chain, and the upgrade.
+
+Blast. See the blast radius before you upgrade. Clone it, and run blast shared.

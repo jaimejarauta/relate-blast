@@ -1,0 +1,72 @@
+# Pitch notes for the v3 demo video
+
+Why v3 exists: the owner found v2 hard to follow (terminal walls, large subtitles over the content, a background tone).
+These notes record what was looked up, the techniques chosen and the storyboard that `tools/make_video_v3.py` builds.
+
+## What the judges score
+
+From `RULES.md` (digest of relate.devpost.com read on 2026-11-29; the live page refused an automated re-read on
+2026-12-03, so re-check it by hand before submitting). Theme: "Context, connected".
+
+| Criterion | Points | Where the video answers it |
+|---|---|---|
+| Relate and connected context | 30 | the list-to-graph scene, the graph pattern, the Cypher path pattern, "Built on Relate" |
+| Functionality and completeness | 25 | real CLI output in every payoff scene, the real MCP response, the real viewer |
+| Usefulness | 20 | the Monday-morning story: one advisory, five repos, which upgrade |
+| Documentation and reproducibility | 15 | end card: repo URL and the one command to try |
+| Creativity | 10 | the what-if diff and the agent asking before it edits |
+
+Video rule: at most 2:00, own work, music and images only with permission, viewable without login.
+
+## What good demo videos do
+
+Devpost's own advice ("6 tips for making a winning hackathon demo video", info.devpost.com, read 2026-12-03):
+say the problem and who it is for within the first 30 seconds; get the product on screen within about 10 seconds;
+show it working with realistic data; cover every judging criterion; use zooms and highlights to guide the eye;
+do not speed up the audio to fit; keep cuts simple; text must be readable.
+
+General pitch practice applied on top of that: problem, stakes, solution, proof, payoff; one idea per scene;
+a concrete story instead of a feature list; a big number on screen; before and after; end on the one-line value.
+
+## Techniques applied in v3
+
+1. **Story hook with a persona.** "Monday morning. A new advisory hits lodash. You own five repos." The problem
+   and the answer (3 repos exposed, 1 upgrade) are both on screen inside the first 15 seconds.
+2. **Product on screen early.** Real `blast check lodash` output appears at about 11 seconds, as a small inset.
+3. **One idea per scene, numbered.** Three payoffs carry a 1, 2, 3 marker and one headline each.
+4. **Show, don't tell.** The repo lists collapse into one graph; the dependency chain is built hop by hop;
+   the upgrade plan is a bar chart. Terminal output is only ever a short inset labelled "real output".
+5. **A big number per payoff.** 142 of 208, 5 levels, -15 against +28.
+6. **Before and after.** Scanner lists against one graph; a scanner's single line against the whole chain;
+   the lockfile before and after the upgrade.
+7. **Captions as a slim lower third.** 28 px, in a 72 px band below the picture that no scene draws into.
+   One short sentence per caption, digits instead of spelled-out numbers.
+8. **Slow, short narration.** About 220 words in 1:52 (under 2 words per second overall), one sentence per beat,
+   a pause between beats, no music or background tone. Each animation is cued by the measured start of its sentence.
+9. **Sponsor technology made visible.** The Relate graph pattern, the file `data/blast.rl`, the Cypher path
+   pattern from `blast cypher`, and "read-only, enforced by Relate" in the agent scene.
+10. **End on the value and the next step.** "See the blast radius before you upgrade", the repo URL and the
+    command, held for 3 seconds.
+
+## Storyboard (times from the build, total 1:52)
+
+| Time | Scene | On screen | Narration |
+|---|---|---|---|
+| 0:00-0:16 | Hook | advisory card, five repo cards with their direct dependencies, two questions, then the answer with real `blast check lodash` output | Monday morning. A new advisory hits lodash. You own five repos. Which ones are exposed? And which one upgrade fixes the most? Blast answers in one command. |
+| 0:16-0:35 | One graph | the same five lists collapse into a graph, lodash becomes one node with three repos; then 5 / 765 / 226 / 208, the graph pattern and "Built on Relate" | A scanner gives you one list per repo. Blast loads every lockfile into one graph. Now lodash is a single node, with three repos behind it. It runs on Relate, Neo4j's embedded graph database. One file, no server. |
+| 0:35-0:49 | 1. Fix plan | bar chart of the greedy plan (55, 46, 26, 15), express and lodash marked as shared, hero number 142 of 208 | First: fix the most with the fewest upgrades. Express could clear 26 exposures, and lodash 15. Four upgrades could cover 142 of 208. |
+| 0:49-1:02 | 2. Why | a scanner's one line, then the chain built hop by hop down to decode-uri-component, the Cypher path pattern | Second: why am I exposed? A scanner names one package. Blast shows the whole chain. Five levels below webpack-dev-server. One Cypher path query. |
+| 1:02-1:16 | 3. What-if | -15 resolved against +28 introduced, 27 of 28 from axios 1.6.0, real `blast diff --fail-on-new` line and exit 1 | Third: check an upgrade before you merge. This one resolves 15 advisories, but introduces 28. Almost all come from axios 1.6. The same check can fail your CI. |
+| 1:16-1:32 | Agent | chat mock around the real `check_blast_radius` call and response (EXPOSED, 3 repos, fix 4.18.0), list of the 8 MCP tools | Blast is also an MCP server for coding agents. Before editing a lockfile, the agent asks for the blast radius. The graph answers: exposed in three repos, fixed in 4.18. |
+| 1:32-1:41 | Viewer | the real `blast viz` page driven with a visible cursor: pick lodash, click admin-portal | And this is the real viewer. Pick lodash. Click a repo to see its chain, and the upgrade. |
+| 1:41-1:52 | End card | Blast, the one-line value, repo URL, `pip install -e . && blast shared`, "Built on Relate (Neo4j's embedded graph DB)" | Blast. See the blast radius before you upgrade. Clone it, and run blast shared. |
+
+## Honesty rules kept from v2
+
+- Every number shown or spoken is parsed from live `blast` output at build time; the build fails if one moves.
+- The plan is a greedy heuristic, so the narration says "could" and the chart carries the caveat about
+  downstream exposures.
+- The agent chat is an illustration and is labelled as one; the tool call and its answer are real.
+- No Neo4j or Relate logo, no external image, no music. Voice is Kokoro-82M (`af_heart`, Apache-2.0), generated locally.
+  Kokoro reads "lodash" as "LAH-dash"; the spoken text pins it to "LOH-dash" with a phoneme override, checked by
+  transcribing every sentence with Whisper.

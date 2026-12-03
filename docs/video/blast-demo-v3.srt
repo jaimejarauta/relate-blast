@@ -1,0 +1,95 @@
+1
+00:00:00,500 --> 00:00:04,025
+Monday morning. A new advisory hits lodash.
+
+2
+00:00:04,375 --> 00:00:07,625
+You own 5 repos. Which ones are exposed?
+
+3
+00:00:07,974 --> 00:00:10,750
+And which one upgrade fixes the most?
+
+4
+00:00:11,099 --> 00:00:13,599
+Blast answers in one command.
+
+5
+00:00:16,199 --> 00:00:18,974
+A scanner gives you one list per repo.
+
+6
+00:00:19,324 --> 00:00:22,549
+Blast loads every lockfile into one graph.
+
+7
+00:00:22,899 --> 00:00:27,100
+Now lodash is a single node, with 3 repos behind it.
+
+8
+00:00:27,449 --> 00:00:33,349
+It runs on Relate, Neo4j's embedded graph database. One file, no server.
+
+9
+00:00:35,333 --> 00:00:38,558
+First: fix the most with the fewest upgrades.
+
+10
+00:00:38,908 --> 00:00:43,183
+Express could clear 26 exposures, and lodash 15.
+
+11
+00:00:43,533 --> 00:00:48,408
+Four upgrades could cover 142 of 208.
+
+12
+00:00:49,599 --> 00:00:51,799
+Second: why am I exposed?
+
+13
+00:00:52,149 --> 00:00:56,074
+A scanner names one package. Blast shows the whole chain.
+
+14
+00:00:56,424 --> 00:01:00,974
+Five levels below webpack-dev-server. One Cypher path query.
+
+15
+00:01:02,166 --> 00:01:04,916
+Third: check an upgrade before you merge.
+
+16
+00:01:05,266 --> 00:01:09,791
+This one resolves 15 advisories, but introduces 28.
+
+17
+00:01:10,141 --> 00:01:15,691
+Almost all come from axios 1.6. The same check can fail your CI.
+
+18
+00:01:16,899 --> 00:01:20,699
+Blast is also an MCP server for coding agents.
+
+19
+00:01:21,049 --> 00:01:25,699
+Before editing a lockfile, the agent asks for the blast radius.
+
+20
+00:01:26,049 --> 00:01:31,049
+The graph answers: exposed in 3 repos, fixed in 4.18.
+
+21
+00:01:32,233 --> 00:01:34,533
+And this is the real viewer.
+
+22
+00:01:34,883 --> 00:01:39,058
+Pick lodash. Click a repo to see its chain, and the upgrade.
+
+23
+00:01:41,866 --> 00:01:45,391
+Blast. See the blast radius before you upgrade.
+
+24
+00:01:45,741 --> 00:01:48,091
+Clone it, and run blast shared.
