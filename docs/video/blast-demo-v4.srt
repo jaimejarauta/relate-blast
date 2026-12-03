@@ -1,0 +1,107 @@
+1
+00:00:00,350 --> 00:00:05,772
+This is Blast. It shows which of your projects a security flaw can reach, and what to upgrade.
+
+2
+00:00:06,173 --> 00:00:10,035
+Every app is built from open-source packages, called dependencies.
+
+3
+00:00:10,435 --> 00:00:14,833
+Each one brings in more packages you never chose: indirect dependencies.
+
+4
+00:00:15,583 --> 00:00:19,983
+lodash is a JavaScript helper library, used in millions of projects.
+
+5
+00:00:20,383 --> 00:00:24,923
+Monday morning, a security warning, called an advisory, lands on lodash.
+
+6
+00:00:25,323 --> 00:00:29,105
+You own 5 projects. Which ones are exposed, and what do you upgrade?
+
+7
+00:00:29,505 --> 00:00:33,098
+Blast answers in one command: 3 projects, one upgrade.
+
+8
+00:00:33,850 --> 00:00:35,981
+A scanner gives you one list per project.
+
+9
+00:00:36,381 --> 00:00:38,289
+Blast loads them all into one graph.
+
+10
+00:00:38,689 --> 00:00:42,167
+Now lodash is a single node, with 3 projects behind it.
+
+11
+00:00:42,567 --> 00:00:47,724
+It runs on Relate, Neo4j's embedded graph database. One file, no server.
+
+12
+00:00:48,483 --> 00:00:50,969
+First: fix the most with the fewest upgrades.
+
+13
+00:00:51,369 --> 00:00:55,805
+Upgrading express could clear 26 exposures, and lodash 15 more.
+
+14
+00:00:56,205 --> 00:01:00,345
+Four upgrades could cover 142 of 208.
+
+15
+00:01:01,083 --> 00:01:02,597
+Second: why am I exposed?
+
+16
+00:01:02,997 --> 00:01:06,182
+A scanner names one package. Blast shows the whole chain.
+
+17
+00:01:06,582 --> 00:01:11,115
+An indirect dependency, 5 levels down. Found with one Cypher query.
+
+18
+00:01:11,849 --> 00:01:13,983
+Third: check an upgrade before you merge it.
+
+19
+00:01:14,384 --> 00:01:18,153
+This one resolves 15 advisories, but introduces 28.
+
+20
+00:01:18,554 --> 00:01:23,224
+Almost all come from axios 1.6. The same check can block the merge.
+
+21
+00:01:23,983 --> 00:01:28,273
+AI coding agents can ask too. Blast plugs into them through MCP.
+
+22
+00:01:28,673 --> 00:01:32,665
+Before changing a dependency, the agent asks for the blast radius.
+
+23
+00:01:33,065 --> 00:01:37,427
+The graph answers: exposed in 3 projects, fixed in 4.18.
+
+24
+00:01:38,183 --> 00:01:39,732
+And this is the real viewer.
+
+25
+00:01:40,132 --> 00:01:44,434
+Pick lodash, click a project, and see its chain and the upgrade that fixes it.
+
+26
+00:01:45,183 --> 00:01:47,929
+Blast. See the blast radius before you upgrade.
+
+27
+00:01:48,329 --> 00:01:49,949
+Clone it, and run blast shared.

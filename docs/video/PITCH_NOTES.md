@@ -70,3 +70,36 @@ a concrete story instead of a feature list; a big number on screen; before and a
 - No Neo4j or Relate logo, no external image, no music. Voice is Kokoro-82M (`af_heart`, Apache-2.0), generated locally.
   Kokoro reads "lodash" as "LAH-dash"; the spoken text pins it to "LOH-dash" with a phoneme override, checked by
   transcribing every sentence with Whisper.
+
+## v4: an introduction, plain terms, shorter pauses
+
+Owner feedback on v3: no introduction, so a viewer who does not know what lodash or a dependency is gets lost; and
+some pauses were too long. v4 keeps the v3 scenes and changes three things. The rules cap the video at 2:00; v4 is 1:53.
+
+1. **A 15 second intro before the hook.** What Blast is in one line, then one real chain from the graph
+   (`webshop → mocha → yargs-unparser → lodash`) to show a dependency and an indirect dependency, with the real
+   count for that project: 5 packages added, 258 installed.
+2. **Each term explained where it first appears**, in the voice or as one grey line under the scene headline:
+   dependency, indirect (transitive) dependency, blast radius, advisory and CVE, scanner, upgrade, exposure,
+   Cypher, lockfile, MCP. "Repos" became "projects", "bump" became "upgrade", "fail your CI" became "block the merge".
+3. **Short pauses.** Kokoro pads every sentence with about 0.35 s of silence on each side; v4 cuts that padding and
+   sets the pauses itself: 0.4 s between sentences, 0.75 s at a scene change. Measured on the final file with
+   `silencedetect`: sentence gaps 0.42 to 0.45 s, longest gap 0.80 s, then the 3.4 s hold on the end card.
+   The time saved pays for the intro: about 280 words in 1:53.
+
+| Time | Scene | What is new against v3 |
+|---|---|---|
+| 0:00-0:15 | Intro | new: "Which of your projects can a security flaw reach, and what should you upgrade?", then the dependency chain |
+| 0:15-0:34 | Hook | lodash introduced first ("a JavaScript helper library, used in millions of projects"); the advisory card carries its CVE number and a one-line definition; one question instead of two |
+| 0:34-0:48 | One graph | "scanner" defined; otherwise as v3 |
+| 0:48-1:01 | 1. Fix plan | "upgrade" and "exposure" defined |
+| 1:01-1:12 | 2. Why | "indirect dependency" defined; Cypher named as the query language of graph databases |
+| 1:12-1:24 | 3. What-if | "lockfile" defined; "exit 1, merge blocked" |
+| 1:24-1:38 | Agent | "AI coding agents can ask too"; MCP spelled out and defined |
+| 1:38-1:45 | Viewer | as v3, shorter |
+| 1:45-1:53 | End card | as v3 |
+
+Build: `tools/tts_kokoro.py v4`, then `tools/make_video_v3.py v4` (script in `tools/narration_v4.py`, stage in
+`tools/video_v4.html`). The build is incremental: every sentence and every rendered scene is cached under
+`build/cache` by a hash of its inputs, and the scenes are joined without re-encoding. Measured on this machine:
+full build 165 s, rebuild after changing one sentence 21 s, rebuild with no change 3 s.
