@@ -108,7 +108,7 @@ full build 165 s, rebuild after changing one sentence 21 s, rebuild with no chan
 
 Owner feedback on v4: still too technical, with numbers and terms that appear out of nowhere. The judges know
 nothing about the project and watch once, so every scene was tested against "would a first-time viewer get this in
-one watch?". v5 is a new, shorter video (1:21, 187 words); v3 and v4 stay as they are.
+one watch?". v5 is a new, shorter video (1:21, 234 words); v3 and v4 stay as they are.
 
 - **One message**, said in the second scene and again on the end card: a security flaw in one package, which of
   your projects it affects, the one upgrade that fixes them.
