@@ -8,7 +8,7 @@ import time
 
 from . import advisories
 from .parsers import Lock, find_lockfiles, parse_lockfile
-from .store import Store
+from .store import Store, transaction
 
 BATCH = 400
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))  # the checkout, when run from one
@@ -42,6 +42,7 @@ def _disambiguate(db, locks: list[Lock]) -> list[str]:
 
     A directory a stored project already owns keeps that project's name, whatever it was scanned with. Otherwise
     a colliding name gets a short hash of its directory appended; explicit --name is never changed.
+    An explicit --name is refused when it would drop part of a stored project or claim a directory another project owns.
     A lockfile in a directory of a stored multi-directory project is left out of the batch (returned as a
     message): replacing that project from one directory would drop the others, and a second project for
     the same lockfile would double its exposure. Rescan all its directories with the project's --name.
@@ -51,6 +52,17 @@ def _disambiguate(db, locks: list[Lock]) -> list[str]:
     for r in db.execute("MATCH (p:Project) RETURN p.name AS n, p.dirs AS d, p.lockfiles AS l"):
         # projects from before `dirs` existed: fall back to their lockfile directories
         stored[r["n"]] = {_norm(d) for d in (r["d"] or [os.path.dirname(f) for f in (r["l"] or [])])} or {"?"}
+    given: dict[str, set[str]] = {}
+    for lk in locks:
+        if not lk.auto_name:
+            given.setdefault(lk.project, set()).add(dirs_of(lk))
+    for name, ds in given.items():  # an explicit --name must not shrink a project or double-count a lockfile
+        if name in stored and ds < stored[name]:
+            raise ValueError(f"{name} spans {', '.join(sorted(stored[name]))}; pass all of them or use another name")
+        for d in sorted(ds):
+            for other, other_dirs in stored.items():
+                if other != name and d in other_dirs:
+                    raise ValueError(f"{d} already belongs to project {other}; scan it under that name instead")
     owner: dict[str, str] = {}
     for name, ds in stored.items():
         if len(ds) == 1:  # a project spanning several directories (scanned with --name) is not renamed or replaced by one of them
@@ -82,43 +94,10 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
     """Replace each named project with the given lockfile(s), then relink advisories."""
     with store.session(write=True) as db:
         skipped = _disambiguate(db, locks)
-        for name in {lk.project for lk in locks}:
-            db.execute(
-                "MATCH (p:Project {name: $n}) OPTIONAL MATCH (p)-[r:DIRECT]->() DELETE r", {"n": name}
-            )
-            db.execute("MATCH ()-[r:DEPENDS_ON {project: $n}]->() DELETE r", {"n": name})
-            db.execute(
-                "MERGE (p:Project {name: $n}) SET p.scanned_at = $t, p.lockfiles = [], p.dirs = []",
-                {"n": name, "t": int(time.time())},
-            )
-        for lk in locks:
-            db.execute(
-                "MATCH (p:Project {name: $n}) SET p.lockfiles = p.lockfiles + [$f], p.dirs = p.dirs + [$d]",
-                {"n": lk.project, "f": _key(lk.lockfile), "d": os.path.dirname(_key(lk.lockfile))},
-            )
-            pk = [
-                {"id": i, "name": n, "version": v, "eco": lk.ecosystem} for i, (n, v) in lk.packages.items()
-            ]
-            for ch in _chunks(pk):
-                db.execute(
-                    "UNWIND $rows AS r MERGE (p:Package {id: r.id}) "
-                    "SET p.name = r.name, p.version = r.version, p.ecosystem = r.eco",
-                    {"rows": ch},
-                )
-            for ch in _chunks([{"a": a, "b": b} for a, b in sorted(lk.edges)]):
-                db.execute(
-                    "UNWIND $rows AS e MATCH (a:Package {id: e.a}), (b:Package {id: e.b}) "
-                    "MERGE (a)-[:DEPENDS_ON {project: $n}]->(b)",
-                    {"rows": ch, "n": lk.project},
-                )
-            if lk.direct:
-                db.execute(
-                    "UNWIND $rows AS d MATCH (p:Project {name: $n}), (k:Package {id: d.id}) "
-                    "MERGE (p)-[r:DIRECT]->(k) SET r.dev = d.dev",
-                    {"n": lk.project, "rows": [{"id": i, "dev": dev} for i, dev in lk.direct.items()]},
-                )
-        _prune(db)
-        n_aff = advisories.link_db(db)  # same write session: readers never see packages without their advisories
+        if not locks:  # everything was skipped: nothing to write, prune or relink
+            return {"projects": [], "packages": 0, "edges": 0, "affects": 0, "skipped": skipped}
+        with transaction(db):  # a failure part-way leaves the graph as it was
+            n_aff = _write(db, locks)
     return {
         "projects": sorted({lk.project for lk in locks}),
         "packages": sum(len(lk.packages) for lk in locks),
@@ -126,6 +105,47 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
         "affects": n_aff,
         "skipped": skipped,
     }
+
+
+def _write(db, locks: list[Lock]) -> int:
+    """Replace the named projects with these lockfiles, drop unreachable packages, relink advisories."""
+    for name in {lk.project for lk in locks}:
+        db.execute(
+            "MATCH (p:Project {name: $n}) OPTIONAL MATCH (p)-[r:DIRECT]->() DELETE r", {"n": name}
+        )
+        db.execute("MATCH ()-[r:DEPENDS_ON {project: $n}]->() DELETE r", {"n": name})
+        db.execute(
+            "MERGE (p:Project {name: $n}) SET p.scanned_at = $t, p.lockfiles = [], p.dirs = []",
+            {"n": name, "t": int(time.time())},
+        )
+    for lk in locks:
+        db.execute(
+            "MATCH (p:Project {name: $n}) SET p.lockfiles = p.lockfiles + [$f], p.dirs = p.dirs + [$d]",
+            {"n": lk.project, "f": _key(lk.lockfile), "d": os.path.dirname(_key(lk.lockfile))},
+        )
+        pk = [
+            {"id": i, "name": n, "version": v, "eco": lk.ecosystem} for i, (n, v) in lk.packages.items()
+        ]
+        for ch in _chunks(pk):
+            db.execute(
+                "UNWIND $rows AS r MERGE (p:Package {id: r.id}) "
+                "SET p.name = r.name, p.version = r.version, p.ecosystem = r.eco",
+                {"rows": ch},
+            )
+        for ch in _chunks([{"a": a, "b": b} for a, b in sorted(lk.edges)]):
+            db.execute(
+                "UNWIND $rows AS e MATCH (a:Package {id: e.a}), (b:Package {id: e.b}) "
+                "MERGE (a)-[:DEPENDS_ON {project: $n}]->(b)",
+                {"rows": ch, "n": lk.project},
+            )
+        if lk.direct:
+            db.execute(
+                "UNWIND $rows AS d MATCH (p:Project {name: $n}), (k:Package {id: d.id}) "
+                "MERGE (p)-[r:DIRECT]->(k) SET r.dev = d.dev",
+                {"n": lk.project, "rows": [{"id": i, "dev": dev} for i, dev in lk.direct.items()]},
+            )
+    _prune(db)
+    return advisories.link_db(db)  # same transaction: readers never see packages without their advisories
 
 
 def _prune(db) -> None:
@@ -150,8 +170,8 @@ def _prune(db) -> None:
         db.execute("UNWIND $ids AS i MATCH (p:Package {id: i}) DETACH DELETE p", {"ids": ch})
 
 
-def scan_paths(store: Store, paths: list[str], project: str | None = None) -> dict:
+def scan_paths(store: Store, paths: list[str], project: str | None = None, python: str | None = None) -> dict:
     files = [f for p in paths for f in find_lockfiles(p)]
     if not files:
         raise FileNotFoundError("no supported lockfile found in: " + ", ".join(paths))
-    return ingest(store, [parse_lockfile(f, project) for f in files])
+    return ingest(store, [parse_lockfile(f, project, python) for f in files])
