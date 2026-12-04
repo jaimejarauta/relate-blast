@@ -281,11 +281,14 @@ RETURN v.id AS package, collect(DISTINCT pr.name) AS projects, collect(DISTINCT 
 
 def shared_exposure(store: Store, min_projects: int = 2) -> list[dict]:
     """Vulnerable package versions that sit in the graph of several projects at once (one upgrade, many fixes)."""
-    rows = store.run(SHARED_CYPHER)
+    merged: dict[str, tuple[set, set]] = {}
+    for r in store.run(SHARED_CYPHER):  # an npm "#n" copy is the same version as the plain node
+        ps, ads = merged.setdefault(r["package"].split("#")[0], (set(), set()))
+        ps.update(r["projects"]); ads.update(r["advisories"])
     out = [
-        {"package": r["package"], "projects": sorted(r["projects"]), "advisory_count": len(r["advisories"])}
-        for r in rows
-        if len(set(r["projects"])) >= min_projects
+        {"package": k, "projects": sorted(ps), "advisory_count": len(ads)}
+        for k, (ps, ads) in merged.items()
+        if len(ps) >= min_projects
     ]
     out.sort(key=lambda e: (-len(e["projects"]), -e["advisory_count"], e["package"]))
     return out
