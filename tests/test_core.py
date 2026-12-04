@@ -633,3 +633,56 @@ def test_read_only_mcp_server_has_no_scan_tool():
     assert "scan_lockfile" in names(make_server("data/blast.rl"))
     ro = names(make_server("data/blast.rl", read_only=True))
     assert "scan_lockfile" not in ro and len(ro) == 7
+
+
+def test_hash_pinned_requirements_are_parsed_and_gate_the_diff(tmp_path):
+    from relate_blast import cli
+    for d, body in (("old", "fixture==2.0.0\n"),
+                    ("new", "fixture==1.0.0 \\\n    --hash=sha256:aaa \\\n    --hash=sha256:bbb\nother==3.1 --hash=sha256:ccc\n")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "requirements.txt").write_text(body)
+    lk = parse_lockfile(str(tmp_path / "new" / "requirements.txt"), "n")
+    assert sorted(lk.packages) == ["PyPI:fixture@1.0.0", "PyPI:other@3.1"]
+    db = str(tmp_path / "feed.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-test-fixture", "aliases": [], "ecosystem": "PyPI", "package": "fixture", "severity": "HIGH",
+                                         "summary": "bad", "ranges": [{"introduced": "0", "fixed": "1.5"}], "versions": []}])
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", str(tmp_path / "old" / "requirements.txt"), str(tmp_path / "new" / "requirements.txt"), "--fail-on-new"])
+    assert e.value.code == 1
+
+
+def test_rescan_of_one_dir_does_not_replace_a_multi_dir_named_project():
+    s = Store(":memory:")
+    ingest.scan_paths(s, ["examples/webshop", "examples/ml-api"], "platform")
+    full = s.counts()["Package"]
+    ingest.scan_paths(s, ["examples/webshop"])
+    names = sorted(r["n"] for r in s.run("MATCH (p:Project) RETURN p.name AS n"))
+    assert names == ["platform", "webshop"]
+    assert s.run("MATCH (p:Project {name: 'platform'})-[:DIRECT]->(k:Package {ecosystem: 'PyPI'}) RETURN count(k) AS c")[0]["c"] > 0
+    assert s.counts()["Package"] >= full
+
+
+def test_shared_collapses_npm_copy_suffix():
+    from relate_blast.parsers import Lock, pid
+    s = Store(":memory:")
+    locks = []
+    for name, suffix in (("a", ""), ("b", "#1")):
+        lk = Lock(name, "npm", f"{name}/package-lock.json")
+        i = pid("npm", "c", "1.1.0") + suffix
+        lk.packages[i] = ("c", "1.1.0")
+        lk.direct = {i: False}
+        locks.append(lk)
+    ingest.ingest(s, locks)
+    advisories.load_records(s, [{"id": "GHSA-test-0002", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH",
+                                 "summary": "x", "ranges": [{"introduced": "0", "fixed": "1.2.0"}], "versions": []}])
+    assert analysis.shared_exposure(s) == [{"package": "npm:c@1.1.0", "projects": ["a", "b"], "advisory_count": 1}]
+
+
+def test_failed_feed_load_keeps_the_old_feed(tiny):
+    n = len(analysis.exposure(tiny))
+    assert n > 0
+    bad = {"id": "GHSA-bad", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "x",
+           "ranges": [{"introduced": 0, "fixed": "1.2.0"}], "versions": []}
+    with pytest.raises(Exception):
+        advisories.load_records(tiny, [bad])
+    assert len(analysis.exposure(tiny)) == n
