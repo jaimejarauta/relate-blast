@@ -88,6 +88,36 @@ def summarize(rows: list[dict]) -> list[dict]:
     return sorted(g.values(), key=lambda e: (-sev_rank(e["severity"]), e["project"], e["package"], e["advisory"]))
 
 
+def diff_rows(before: list[dict], after: list[dict]) -> tuple[list[dict], list[dict], int]:
+    """Introduced, resolved and unchanged exposure between two summarized row sets.
+
+    Keyed by (advisory, package name). A pair new to one side is introduced/resolved; a pair on
+    both sides counts the extra affected versions when one side holds more of them (lodash 4.17.15
+    kept and 4.17.21 added), so a version already covered by an advisory cannot be added unseen.
+    """
+    def group(rows):
+        g: dict[tuple, dict[str, dict]] = defaultdict(dict)
+        for r in rows:
+            name, ver = r["package"].rsplit("@", 1)
+            g[(r["advisory"], name)][ver] = r
+        return g
+
+    b, a = group(before), group(after)
+
+    def extra(x, y):  # rows of x that y lacks, when x has more affected versions of the pair than y
+        out = []
+        for k, vs in x.items():
+            if k not in y:
+                out += vs.values()
+            elif len(vs) > len(y[k]):
+                out += [r for v, r in vs.items() if v not in y[k]]
+        return out
+
+    new, gone = extra(a, b), extra(b, a)
+    steady = sum(1 for k in a if k in b and len(a[k]) == len(b[k]))
+    return new, gone, steady
+
+
 def safe_version(index: dict, pkg_id: str, start: str) -> tuple[str | None, list[str]]:
     """Lowest version >= ``start`` that no *known* advisory for this package covers.
 

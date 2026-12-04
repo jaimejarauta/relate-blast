@@ -161,13 +161,11 @@ def cmd_diff(a, store):
     ingest.ingest(mem, [parse_lockfile(a.old, "before"), parse_lockfile(a.new, "after")])
     advisories.load_records(mem, recs)
     rows = analysis.summarize(analysis.exposure(mem))
-    key = lambda r: (r["advisory"], r["package"].rsplit("@", 1)[0])  # same package, any version
-    before = {key(r): r for r in rows if r["project"] == "before"}
-    after = {key(r): r for r in rows if r["project"] == "after"}
-    new = [after[k] for k in after if k not in before]
-    gone = [before[k] for k in before if k not in after]
+    new, gone, steady = analysis.diff_rows(
+        [r for r in rows if r["project"] == "before"], [r for r in rows if r["project"] == "after"]
+    )
     print(f"{a.old} -> {a.new}")
-    print(f"  introduced: {len(new)}   resolved: {len(gone)}   unchanged: {len(set(before) & set(after))}")
+    print(f"  introduced: {len(new)}   resolved: {len(gone)}   unchanged: {steady}")
     if len(new) > 20:
         print(f"  showing 20 of {len(new)} introduced exposures")
     for r in sorted(new, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
