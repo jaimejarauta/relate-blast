@@ -11,13 +11,15 @@ from __future__ import annotations
 import html
 import json
 
-from . import analysis
+from . import analysis, reach
 from .advisories import sev_rank
 from .store import Store
 from .versions import vkey
 
 MAX_FOCUS = 14  # vulnerable packages offered as the centre of the blast view
 MAX_FOCUS_PATHS = 40
+MAX_DRILLS = 12  # packages offered in the incident-drill ripple
+DRILL_DEFAULT = "npm:braces"
 
 
 def focus_data(rows: list[dict], index: dict | None = None) -> list[dict]:
@@ -80,6 +82,20 @@ def focus_data(rows: list[dict], index: dict | None = None) -> list[dict]:
     return out[:MAX_FOCUS]
 
 
+def drill_data(store: Store, limit: int = MAX_DRILLS) -> list[dict]:
+    """The most widely reached packages (plus the demo drill), each with the projects it reaches and their shortest chains."""
+    ri = reach.reach_index(store)
+    picks = [r["package"] for r in reach.spof(store, limit, ri)]
+    if DRILL_DEFAULT not in picks:
+        picks.insert(0, DRILL_DEFAULT)
+    out = []
+    for spec in picks:
+        d = reach.drill(store, spec, ri)
+        if d["projects"]:
+            out.append({"id": spec, "of": d["of"], "versions": d["versions_in_graph"], "projects": [{**p, "chain": [p["project"], *p["chain"]]} for p in d["projects"]]})
+    return out
+
+
 TEMPLATE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blast: dependency blast radius</title>
@@ -117,11 +133,16 @@ h2{font:600 15px/1.2 var(--head);margin:0 0 8px;letter-spacing:.01em}
 .step.fix{margin-top:8px;padding:8px;border:1px solid var(--line);background:var(--bg2)}
 .rail{border-left:1px solid var(--line);margin-left:4px;padding-left:12px}
 .hidden{display:none}
+#replay{margin:0 0 8px}.pulse{fill:none;stroke:var(--hl);stroke-width:1.5}
+.rip{opacity:0;transition:opacity .45s}.rip.in{opacity:1}.edge.rip.in{opacity:.8}
+@media (prefers-reduced-motion:reduce){.rip{transition:none}}
+.big{font:600 34px/1 var(--head);margin:0 0 4px}
 </style></head><body>
 <header><h1>Blast radius</h1><p>__SUBTITLE__</p></header>
-<div class="tabs"><button id="t1" class="on">Blast radius</button><button id="t2">Exposure chains</button></div>
+<div class="tabs"><button id="t1" class="on">Blast radius</button><button id="t2">Exposure chains</button><button id="t3">Incident drill</button></div>
 <main><div class="card"><div id="v1"><div class="chips" id="chips"></div><svg id="g" role="img" aria-label="Blast radius graph: vulnerable package at the centre, dependent chains fanning out to projects"></svg></div>
 <div id="v2" class="hidden"><svg id="g2" role="img" aria-label="All exposure chains"></svg></div>
+<div id="v3" class="hidden"><div class="chips" id="chips3"></div><button class="chip" id="replay">&#8635; replay</button><svg id="g3" role="img" aria-label="Incident drill: a package at the centre, the ripple of dependents spreading out to every project that reaches it"></svg></div>
 <div class="legend"><span>Severity <span class="scale"><i style="background:var(--LOW)"></i><i style="background:var(--MODERATE)"></i><i style="background:var(--HIGH)"></i><i style="background:var(--CRITICAL)"></i></span> low to critical</span>
 <span><span style="color:var(--proj)">&#9632;</span> project</span><span><span style="color:var(--neu)">&#9679;</span> package on a chain</span><span>node size = advisories</span><span>click a node: chain and upgrade path</span></div></div>
 <aside><div class="card"><h2 id="dt">Upgrade path</h2><div id="detail">Click a project or a package on the graph.</div></div>
@@ -136,8 +157,8 @@ const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.set
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const H=new URLSearchParams(location.hash.slice(1));
 /* ---------- tab switch ---------- */
-function tab(n){['1','2'].forEach(i=>{document.getElementById('v'+i).classList.toggle('hidden',i!==n);document.getElementById('t'+i).classList.toggle('on',i===n)})}
-t1.onclick=()=>tab('1');t2.onclick=()=>tab('2');
+function tab(n){['1','2','3'].forEach(i=>{document.getElementById('v'+i).classList.toggle('hidden',i!==n);document.getElementById('t'+i).classList.toggle('on',i===n)})}
+t1.onclick=()=>tab('1');t2.onclick=()=>tab('2');t3.onclick=()=>{tab('3');if(!drilled)drawDrill(0)};
 /* ---------- blast radius (radial) ---------- */
 const g=document.getElementById('g'),VB=720,C=VB/2;let cur=null,sel=null;
 function layout(f){
@@ -147,7 +168,7 @@ function layout(f){
   const kids={};f.nodes.forEach(n=>{if(n.project||n.ring===0)return;const ps=(inner[n.id]||[]).slice().sort();const p=ps[0];if(p!==undefined)(kids[p]=kids[p]||[]).push(n.id)});
   const wt={},W=id=>wt[id]||(wt[id]=Math.max(1,(kids[id]||[]).reduce((s,c)=>s+W(c),0)));
   const ang={},span=(id,a0,a1)=>{ang[id]=(a0+a1)/2;let a=a0;(kids[id]||[]).sort().forEach(c=>{const w=(a1-a0)*W(c)/W(id);span(c,a,a+w);a+=w})};
-  span(f.id,-Math.PI/2,1.5*Math.PI);
+  span(f.id,f.a0??-Math.PI/2,f.a0===undefined?1.5*Math.PI:f.a0+f.sweep);
   const pa={};f.projects.forEach(pr=>{let x=0,y=0;f.edges.forEach(([a,b])=>{if(a===pr){x+=Math.cos(ang[b]);y+=Math.sin(ang[b])}});pa[pr]=Math.atan2(y,x)});
   const k=Math.max(...f.nodes.filter(n=>!n.project).map(n=>n.ring)),R={};
   const r0=78,r1=C-92;for(let i=1;i<=k;i++)R[i]=k===1?r0+(r1-r0)/2:r0+(r1-r0)*(i-1)/(k-1);
@@ -243,7 +264,54 @@ document.getElementById('plan').innerHTML=(D.n_steps>D.plan.length?pnote(`Showin
   return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td><span class="sev" style="background:${col(s.worst)}">${SV[s.worst]||esc(s.worst)}</span></td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to):esc(ROLE[s.role]||s.role)}</td><td class="n">${s.own+s.downstream}</td></tr>`}).join('')+'</table>'
  :(D.uncovered?'<p>No safe upgrade known: '+D.uncovered+' exposure(s) are not covered by any step.</p>':'<p>No exposure found.</p>'));
 if(D.focus.length)drawFocus(Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)));else g.innerHTML='<text x="20" y="40">No exposure found.</text>';
+/* ---------- incident drill (ripple) ---------- */
+const g3=document.getElementById('g3');let drilled=false,timers=[],curD=0;
+function drillView(d){
+  /* chains run project -> ... -> package; the package becomes the centre, ring = hops from it, projects on the outer ring */
+  const nodes={},edges=new Set();
+  d.projects.forEach(p=>{const n=p.chain.length;p.chain.forEach((id,i)=>{const nid=i===n-1?d.id:id;nodes[nid]=nodes[nid]||{id:nid,ring:n-1-i,project:i===0};nodes[nid].ring=Math.min(nodes[nid].ring,n-1-i);
+    if(i<n-1)edges.add(id+'>'+(i+1===n-1?d.id:p.chain[i+1]))})});
+  const ps=d.projects.map(p=>p.project),outer=Math.max(0,...Object.values(nodes).filter(n=>!n.project).map(n=>n.ring))+1;
+  Object.values(nodes).forEach(n=>{if(n.project)n.ring=outer});
+  return{a0:-Math.PI,sweep:Math.PI,id:d.id,projects:ps,nodes:Object.values(nodes),edges:[...edges].map(e=>e.split('>')),outer};
+}
+function drawDrill(i){
+  drilled=true;curD=i;timers.forEach(clearTimeout);timers=[];g3.innerHTML='';g3.setAttribute('viewBox',`0 0 ${VB} ${VB}`);
+  const d=D.drills[i];if(!d)return;
+  document.querySelectorAll('#chips3 .chip').forEach((c,j)=>c.classList.toggle('on',j===i));
+  const f=drillView(d),L=layout(f),P=L.pos,still=matchMedia('(prefers-reduced-motion:reduce)').matches||H.has('still'),step=still?0:650;
+  const at=(r,e)=>{e.setAttribute('class',(e.getAttribute('class')||'')+' rip');if(still)e.classList.add('in');else timers.push(setTimeout(()=>e.classList.add('in'),r*step))};
+  for(let r=1;r<=L.k;r++)el('circle',{cx:C,cy:C,r:L.R[r],fill:'none',stroke:'#262d36','stroke-dasharray':'2 5'},g3);
+  el('circle',{cx:C,cy:C,r:L.Rp,fill:'none',stroke:'#262d36'},g3);
+  const eg=el('g',{},g3);
+  f.edges.forEach(([a,b])=>{const[x1,y1]=P[b],[x2,y2]=P[a],mx=(x1+x2)/2+(C-(x1+x2)/2)*.12,my=(y1+y2)/2+(C-(y1+y2)/2)*.12;
+    at(f.nodes.find(n=>n.id===a).ring,el('path',{class:'edge',d:`M${x1},${y1} Q${mx},${my} ${x2},${y2}`},eg))});
+  const labels=[];
+  f.nodes.forEach(n=>{const[x,y]=P[n.id],gg=el('g',{class:'node',transform:`translate(${x},${y})`},g3),isC=n.ring===0;
+    if(n.project)el('rect',{x:-8,y:-8,width:16,height:16,rx:3,fill:'var(--proj)'},gg);
+    else if(isC){el('circle',{r:22,fill:'var(--CRITICAL)',stroke:'#fff','stroke-width':2},gg);const t=el('text',{y:4,'text-anchor':'middle',style:'font-weight:700;font-size:13px;fill:#0b0f17;stroke:none'},gg);t.textContent=f.projects.length}
+    else el('circle',{r:5,fill:'var(--neu)'},gg);
+    if(isC){const t=el('text',{y:40,'text-anchor':'middle',style:'font-weight:700;font-size:12px'},gg);t.textContent=short(f.id)}
+    else{const a=Math.atan2(y-C,x-C),right=Math.cos(a)>=-.05,txt=n.project?n.id:short(n.id),off=n.project?15:11;
+      const t=el('text',{x:(right?1:-1)*off,y:4,'text-anchor':right?'start':'end',style:n.project?'font-weight:700;font-size:12px':''},gg);t.textContent=txt;
+      labels.push({gg,t,x,y,right,off,dy:0,w:txt.length*(n.project?7:5.8)+4})}
+    if(!isC)at(n.ring,gg);
+    gg.addEventListener('click',()=>{const pr=d.projects.filter(p=>p.chain.includes(n.id)||n.id===d.id);if(pr.length)chains(d,pr)})});
+  spread(labels);
+  /* the ripple: an expanding ring from the package, one beat per hop */
+  if(!still)for(let r=1;r<=L.k+1;r++){const rr=r<=L.k?L.R[r]:L.Rp;timers.push(setTimeout(()=>{const c=el('circle',{class:'pulse',cx:C,cy:C,r:6},g3),t0=performance.now();
+    (function fr(t){const k=Math.max(0,Math.min(1,(t-t0)/step));c.setAttribute('r',6+(rr-6)*k);c.setAttribute('opacity',1-k);if(k<1)requestAnimationFrame(fr);else c.remove()})(t0)},(r-1)*step))}
+  chains(d,d.projects);
+}
+function chains(d,pr){
+  dt.textContent='Incident drill';const all=pr.length===d.projects.length;
+  detail.innerHTML=`<p class="big">${d.projects.length} of ${d.of}</p><p style="margin:0 0 8px">projects reach <code>${esc(d.id)}</code> if it were compromised${d.versions.length?` (versions in the graph: ${d.versions.map(esc).join(', ')})`:''}.</p>
+  <p style="margin:0 0 6px;color:var(--mut)">${all?'Shortest chain from each project:':'Shortest chain:'}</p>`+pr.map(p=>`<div class="rail" style="margin-bottom:8px">`+p.chain.map((n,i)=>`<div class="step"><u style="background:${i===0?'var(--proj)':i===p.chain.length-1?'var(--CRITICAL)':'var(--neu)'}"></u><span><code>${esc(i?short(n):n)}</code></span></div>`).join('')+`<div style="color:var(--mut);font-size:11px">${p.hops===0?'direct dependency':p.hops+' hop'+(p.hops==1?'':'s')+' down'}</div></div>`).join('');
+}
+D.drills.forEach((d,i)=>{const b=document.createElement('button');b.className='chip';b.innerHTML=`<i style="background:var(--CRITICAL)"></i>${esc(short(d.id))} (${d.projects.length}/${d.of})`;b.onclick=()=>drawDrill(i);chips3.appendChild(b)});
+replay.onclick=()=>drawDrill(curD);
 if(H.get('tab')==='2')tab('2');
+if(H.get('tab')==='3'){tab('3');drawDrill(Math.max(0,D.drills.findIndex(d=>d.id===H.get('drill'))))}
 </script></body></html>
 """
 
@@ -303,6 +371,7 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
         "uncovered": full_plan["uncovered"],
         "n_steps": len(full_plan["steps"]),
         "focus": focus_data(rows, index),
+        "drills": drill_data(store),
         "nadv": {k: len(v) for k, v in adv.items()},
         "nsev": {k: max(v.values(), key=sev_rank) for k, v in adv.items()},
     }

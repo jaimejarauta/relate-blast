@@ -957,3 +957,18 @@ def test_gate_fails_closed_on_the_audits_pillow_pin(tmp_path):
             cli.main(["--db", db, "diff", old, new, "--fail-on-new", *extra])
         assert e.value.code == 1
     cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--python", "3.12.0", "--platform", "darwin"])  # a stated target that excludes it
+
+
+def test_viewer_embeds_the_incident_drill(demo_store):
+    import json
+    import re
+
+    from relate_blast import reach, viz
+
+    html = viz.build(demo_store)
+    data = json.loads(re.search(r"const D=(\{.*?\}),NS=", html, re.S).group(1).replace("\\u003c", "<"))
+    d = next(x for x in data["drills"] if x["id"] == "npm:braces")
+    assert d["of"] == 5 and len(d["projects"]) == 3
+    assert [p["project"] for p in d["projects"]] == [p["project"] for p in reach.drill(demo_store, "npm:braces")["projects"]]
+    assert all(p["chain"][0] == p["project"] and p["hops"] == len(p["chain"]) - 2 for p in d["projects"])
+    assert "Incident drill" in html

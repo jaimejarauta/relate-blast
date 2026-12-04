@@ -27,7 +27,7 @@ blast cypher                           # the main queries Blast runs
 blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # 8. the three projects that reach one lodash node
 ```
 
-In the viewer, pick a vulnerable package from the chips at the top, then click a project to see its chain and the upgrade path. `docs/blast-demo.html` is a prebuilt copy that you can open directly.
+In the viewer, pick a vulnerable package from the chips at the top, then click a project to see its chain and the upgrade path. The Incident drill tab does the same for `blast drill`: pick a package and a ripple spreads out hop by hop to every project that reaches it, with the "3 of 5" count and the shortest chains. `docs/blast-demo.html` is a prebuilt copy that you can open directly.
 
 To rebuild the store from the bundled lockfiles and advisories, write to a fresh file: `blast --db demo-rebuild.rl demo`. The graph and the results come out the same. The file itself differs because it records scan times.
 

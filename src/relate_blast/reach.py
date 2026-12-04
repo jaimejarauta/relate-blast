@@ -53,10 +53,10 @@ def split_package(spec: str) -> tuple[str | None, str, str]:
     return eco, name, ver
 
 
-def drill(store: Store, spec: str) -> dict:
+def drill(store: Store, spec: str, ri: tuple | None = None) -> dict:
     """Treat a package as compromised: every project that reaches it, with its shortest chain. No advisory needed."""
     eco, name, ver = split_package(spec)
-    index, nodes = reach_index(store)
+    index, nodes = ri or reach_index(store)
     ver = ver.split("#")[0]
     hit = {i for i, n in nodes.items() if n["name"] == name and (eco is None or n["eco"] == eco) and (not ver or n["version"] == ver)}
     projects = []
@@ -75,9 +75,9 @@ def drill(store: Store, spec: str) -> dict:
             "versions_in_graph": sorted({nodes[i]["version"] for i in hit})}
 
 
-def spof(store: Store, limit: int = 20) -> list[dict]:
+def spof(store: Store, limit: int = 20, ri: tuple | None = None) -> list[dict]:
     """Packages ranked by how many projects reach them; a project's weight is 1 / (1 + hops to its nearest copy)."""
-    index, nodes = reach_index(store)
+    index, nodes = ri or reach_index(store)
     best: dict[tuple, dict[str, int]] = defaultdict(dict)
     for project, seen in index.items():
         for pid, (depth, _) in seen.items():
