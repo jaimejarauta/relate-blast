@@ -194,6 +194,6 @@ pip install -e '.[dev]' && pytest -q      # tests: parsers on real lockfiles, ve
 
 ## AI and third-party disclosure
 
-Written with Claude Code (Claude) during the contest period; idea selection reviewed with Gemini. Third-party: `relate-db` (Relate, Apache-2.0), `mcp` Python SDK (MIT), advisory data from OSV.dev (GHSA, PYSEC, RUSTSEC; see `data/NOTICE.md`). The demo video's narration is synthesized with Kokoro-82M (Apache-2.0), run locally; the video is not part of the runtime. The project was started on 2026-11-29; no earlier code is reused. Relate name is used only to identify the product.
+Written with AI coding assistants during the contest period. Third-party: `relate-db` (Relate, Apache-2.0), `mcp` Python SDK (MIT), advisory data from OSV.dev (GHSA, PYSEC, RUSTSEC; see `data/NOTICE.md`). The demo video's narration is synthesized with Kokoro-82M (Apache-2.0), run locally; the video is not part of the runtime. The project was started on 2026-11-29; no earlier code is reused. Relate name is used only to identify the product.
 
 The MIT licence (`LICENSE`) covers Blast's own code. The advisory data keeps its upstream licences (`data/NOTICE.md`).

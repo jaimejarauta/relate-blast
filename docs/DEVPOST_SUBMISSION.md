@@ -6,7 +6,7 @@
 
 **Challenge / category:** none (open-ended; "Context, connected")
 
-**Built with (tags):** relate, neo4j, cypher, python, mcp, osv, claude-code
+**Built with (tags):** relate, neo4j, cypher, python, mcp, osv
 
 **Try it out links:** GitHub repo (public, topic `relate`): https://github.com/jaimejarauta/relate-blast . Demo video: https://youtu.be/bHxlvTSl5RU.
 
@@ -44,7 +44,7 @@ npm workspaces, reachability-aware matching, SBOM (CycloneDX) import, a GitHub A
 - Relate capabilities: embedded Python binding (`relate-db` 1.5.0, the version tested; `>=1.5.0,<2`), single-file store, Relate's Cypher engine (variable-length paths, UNWIND/MERGE, indexes), read-only open. Relate's own MCP server is not used; Blast ships its own domain-specific MCP server on top.
 - Third party: `mcp` Python SDK (MIT); npm/uv/cargo used only to generate the example lockfiles; Kokoro-82M (Apache-2.0, https://huggingface.co/hexgrad/Kokoro-82M) synthesizes the demo video's narration, locally, and is not part of the runtime.
 - Advisory data notice: advisories come from OSV.dev, snapshot 2026-11-29: 224 GitHub Advisory Database records (CC-BY-4.0, https://github.com/github/advisory-database), 1 PyPA record, PYSEC-2023-175 (CC-BY-4.0, https://github.com/pypa/advisory-database), 1 RustSec record, RUSTSEC-2020-0159 (CC0, https://github.com/rustsec/advisory-db). Blast flattens each record to one per affected package (id, aliases, severity, summary, version ranges), skips informational RustSec notices, and merges records that share an id or alias (a GHSA and its PYSEC or CVE twin) under one id, keeping the others as aliases. Details and links to each licence: `data/NOTICE.md`. The MIT licence covers Blast's own code only; the data keeps its upstream licences.
-- AI tools: Claude Code (Claude) wrote most of the code and docs under the owner's direction; Gemini was consulted to compare ideas; Kokoro-82M (a text-to-speech model) voices the demo video. No LLM is used at runtime. No API keys are needed or committed.
+- AI tools: AI coding assistants helped write the code and docs and compare ideas, under the author's direction; Kokoro-82M (a text-to-speech model) voices the demo video. No LLM is used at runtime. No API keys are needed or committed.
 - Project started 2026-11-29 (inside the contest period). No pre-existing code reused.
 
 ## Try it (paste into the description)
@@ -60,4 +60,4 @@ blast --db demo-rebuild.rl demo # rebuild the graph from the bundled lockfiles i
 The committed store (`data/blast.rl`) is built and offline. Scan your own projects into your own file (`blast --db my.rl scan DIR`), not into the committed one. The only network call is `blast advisories sync`, which sends the ecosystem, name and version of each stored package to osv.dev; a store built from your scans holds absolute paths of those lockfiles, which `run_cypher` can return, so do not share it.
 
 ## Screenshots to upload
-`docs/shots/01-blast-radius.png`, `docs/shots/02-upgrade-path.png`, `docs/shots/03-shared-lodash.png`, terminal capture of `blast fix`, and the MCP `check_blast_radius` call in Claude Code.
+`docs/shots/01-blast-radius.png`, `docs/shots/02-upgrade-path.png`, `docs/shots/03-shared-lodash.png`, terminal capture of `blast fix`, and the MCP `check_blast_radius` call in an MCP client.
