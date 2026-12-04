@@ -23,7 +23,7 @@ In the viewer: pick a vulnerable package in the chips (top), click a project to 
 
 ## How it differs from a scanner
 
-`npm audit`, `pip-audit` and Dependabot detect vulnerable versions per project. Blast does not try to detect better: it reads the same OSV/GHSA data. What it adds is one store holding the dependency graph of every project, so cross-project questions become graph queries. Scanners already show some of this (`npm audit` prints dependency paths and suggests fixes per project).
+`npm audit`, `pip-audit` and Dependabot detect vulnerable versions per project. Blast does not try to detect better: it reads public advisory data (OSV/GHSA) that overlaps with what those tools use. What it adds is one store holding the dependency graph of every project, so cross-project questions become graph queries. Scanners already show some of this (`npm audit` prints dependency paths and suggests fixes per project).
 
 | Question | Typical scanner | Blast (Relate graph query) |
 |---|---|---|
@@ -34,7 +34,7 @@ In the viewer: pick a vulnerable package in the chips (top), click a project to 
 | Can my coding agent ask first? | per-repo output | 8-tool MCP server, read-only Cypher enforced by Relate (`check_blast_radius`, `fix_plan`, `shared_exposure`, ...) |
 | Can I ask something new? | JSON you post-process yourself | `blast query "MATCH ..."` on a plain `.rl` file |
 
-### The Cypher Blast runs (`blast cypher` prints all of them)
+### The main Cypher Blast runs (`blast cypher` prints the five traversal and lookup queries)
 
 Exposure, fix plan and viewer: walk **backwards** from each advisory so the traversal starts selective, never from the whole DAG. Edges carry their project, so npm's per-project `node_modules` trees do not leak into each other.
 
@@ -71,7 +71,7 @@ What connects to what:
 
 ## How it uses Relate
 
-- **Mode: single file** (`data/blast.rl`, committed, 0.7 MB). Why: one store per workspace that you can copy, commit, diff in CI and hand to an agent; no server to run. Relate holds an exclusive lock while a store is open, so Blast opens it per call (about 4 ms) and retries briefly, which lets several agents and CLIs share the file safely (tested with 4 concurrent processes).
+- **Mode: single file** (`data/blast.rl`, committed, 0.7 MB). Why: one store per workspace that you can copy, commit, diff in CI and hand to an agent; no server to run. Blast keeps connections short-lived (open, work, close) and retries for up to 10 s when another process holds the file, so several agents and CLIs can share it (tested with 4 concurrent processes; concurrent read-only opens succeeded while another connection was held). An open-plus-close takes about 4 ms on the author's Apple-silicon Mac (median of 50); expect other numbers elsewhere.
 - **What the graph models:** 5 projects, 765 package versions, 2145 project-scoped dependency edges, 226 advisory records, 177 advisory-to-package matches in the demo store.
 - **Cypher features used (on Relate's Cypher 25 engine; none of them is Cypher 25 specific):** variable-length paths `[:DEPENDS_ON*0..64]` walked backwards from a selective advisory node, `nodes(path)`, parameterised `UNWIND ... MERGE` batch loads, range indexes, list comprehensions, `OPTIONAL MATCH` with `collect`.
 - **Python binding** (`pip install relate-db`), `read_only=True` opens for the MCP query tool (Relate itself rejects writes), single `.rl` store.
@@ -96,7 +96,7 @@ Point it at your own projects (reads `package-lock.json`, `uv.lock`, `poetry.loc
 
 ```bash
 blast --db my.rl scan ~/code/app1 ~/code/app2
-blast --db my.rl advisories sync          # free osv.dev API, only network call in the project
+blast --db my.rl advisories sync          # free osv.dev API, the only network call; it sends the ecosystem, name and version of every package in the store to osv.dev, so skip it for private dependency lists
 blast --db my.rl exposure
 ```
 
@@ -140,8 +140,8 @@ The two-repo decision: `webshop` and `admin-portal` are separate projects that b
 | `blast exposure` | which advisories reach which project, via which dependency chain |
 | `blast fix` | greedy plan (heuristic, not proven minimal) of upgrades ranked by potential exposure covered. A package only counts if it sits on **every returned path** to the vulnerable version. Reports `own`, `downstream` (needs the new release to drop the child) and `no fix available` separately; target versions that a known advisory reopens are skipped or flagged |
 | `blast shared` | vulnerable package versions reached by several projects at once |
-| `blast cypher` | print the analysis Cypher queries Blast runs in Relate (reads; writes live in ingest.py/advisories.py) |
-| `blast why PKG[@VER]` | one shortest chain from each project (chains deeper than 64 edges are not followed) to a package |
+| `blast cypher` | print the five main traversal and lookup queries (the advisory read behind `fix` and the writes in ingest.py/advisories.py are not listed) |
+| `blast why PKG[@VER]` | one shortest chain per project and package version (chains deeper than 64 edges are not followed); `blast exposure` shows one row per project, advisory and package |
 | `blast check PKG[@VER]` | pre-change blast radius: advisories, who depends on it, a candidate version to move to |
 | `blast diff OLD NEW` | exposure introduced / resolved between two lockfiles, using the loaded advisory feed (`--fail-on-new` for CI; a version the feed was never queried for can hide advisories) |
 | `blast viz` | self-contained HTML blast-radius graph (vulnerable node in the centre, chains fanning out, severity colours, click for the upgrade path) plus an all-chains view and the fix plan |
@@ -169,6 +169,7 @@ So the agent knows, before it edits `package-lock.json`, that the bump touches t
 - `data/blast.rl`: the persistent Relate store (committed). 
 - `data/osv-snapshot.json`: advisory feed used to build it (OSV.dev records for the packages in `examples/`: 224 GHSA, 1 PYSEC, 1 RUSTSEC). Licences, links and the changes Blast makes to the records are in [`data/NOTICE.md`](data/NOTICE.md): GHSA and PYSEC are CC-BY-4.0, RUSTSEC is CC0.
 - `examples/`: real lockfiles generated with `npm`, `uv`, `cargo` from deliberately old dependency pins (webshop, admin-portal, legacy-build, ml-api, cli-tool); lockfiles only, no application logic (the Cargo fixture has an empty `main`). `examples/candidates/webshop-next` is the hypothetical upgraded webshop used by `blast diff`.
+- Stores you build yourself: `blast scan` keeps lockfiles outside this checkout as absolute paths (needed to tell two `api/` repos apart), and `run_cypher` returns stored properties, so a shared `.rl` file or an MCP session on it can reveal your directory layout. `list_projects` shows file names only. The bundled store holds relative paths only (checked by a test).
 - `docs/shots/`: viewer screenshots; `docs/blast-demo.html`: prebuilt viewer.
 
 ## Tests
