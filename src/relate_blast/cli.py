@@ -232,7 +232,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--min-severity", choices=["LOW", "MODERATE", "HIGH", "CRITICAL"])
         sp.add_argument("--limit", type=int, default=40)
         sp.add_argument("--json", action="store_true")
-    sp = add("shared", cmd_shared, "vulnerable packages shared by several projects (the same version node sits in several projects)")
+    sp = add("shared", cmd_shared, "vulnerable packages shared by several projects (the same package version is in several projects)")
     sp.add_argument("--limit", type=int, default=40)
     sp.add_argument("--json", action="store_true")
     add("cypher", cmd_cypher, "print every Cypher query Blast runs in Relate")

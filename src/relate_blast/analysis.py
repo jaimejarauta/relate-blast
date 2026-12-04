@@ -275,20 +275,16 @@ def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> di
 SHARED_CYPHER = f"""
 MATCH path = (a:Advisory)-[x:AFFECTS]->(v:Package)<-[:DEPENDS_ON*0..{MAX_DEPTH}]-(d:Package)<-[:DIRECT]-(pr:Project)
 WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name)
-RETURN v.id AS package, collect(DISTINCT pr.name) AS projects, collect(DISTINCT a.id) AS advisories
+RETURN v.ecosystem + ':' + v.name + '@' + v.version AS package, collect(DISTINCT pr.name) AS projects, collect(DISTINCT a.id) AS advisories
 """
 
 
 def shared_exposure(store: Store, min_projects: int = 2) -> list[dict]:
     """Vulnerable package versions that sit in the graph of several projects at once (one upgrade, many fixes)."""
-    merged: dict[str, tuple[set, set]] = {}
-    for r in store.run(SHARED_CYPHER):  # an npm "#n" copy is the same version as the plain node
-        ps, ads = merged.setdefault(r["package"].split("#")[0], (set(), set()))
-        ps.update(r["projects"]); ads.update(r["advisories"])
-    out = [
-        {"package": k, "projects": sorted(ps), "advisory_count": len(ads)}
-        for k, (ps, ads) in merged.items()
-        if len(ps) >= min_projects
+    out = [  # grouped by ecosystem:name@version, so an npm "#n" copy counts as the same version
+        {"package": r["package"], "projects": sorted(r["projects"]), "advisory_count": len(r["advisories"])}
+        for r in store.run(SHARED_CYPHER)
+        if len(set(r["projects"])) >= min_projects
     ]
     out.sort(key=lambda e: (-len(e["projects"]), -e["advisory_count"], e["package"]))
     return out

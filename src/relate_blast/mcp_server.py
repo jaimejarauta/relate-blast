@@ -68,7 +68,7 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
 
     @mcp.tool()
     def shared_exposure() -> dict:
-        """Vulnerable package versions present in several projects at once: the same version node sits in each of those projects."""
+        """Vulnerable package versions present in several projects at once: the same package version is in each of those projects."""
         return _cap(analysis.shared_exposure(store))
 
     @mcp.tool()

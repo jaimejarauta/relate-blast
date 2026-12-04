@@ -56,7 +56,7 @@ Cross-project shared exposure (`blast shared`, MCP `shared_exposure`):
 ```cypher
 MATCH path = (a:Advisory)-[x:AFFECTS]->(v:Package)<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project)
 WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name)
-RETURN v.id AS package, collect(DISTINCT pr.name) AS projects, collect(DISTINCT a.id) AS advisories
+RETURN v.ecosystem + ':' + v.name + '@' + v.version AS package, collect(DISTINCT pr.name) AS projects, collect(DISTINCT a.id) AS advisories
 ```
 
 Path explanation (`blast why`) is the same walk from a package instead of an advisory; `blast check` adds `OPTIONAL MATCH (a:Advisory)-[x:AFFECTS]->(v)` with `collect(...)` and a `count(DISTINCT u)` over `[:DEPENDS_ON*1..64]`. The what-if `blast diff OLD NEW` parses two lockfiles into a throw-away `:memory:` Relate graph and runs the exposure query on it, so the answer is the same graph reasoning, applied to a change that has not happened yet. The upgrade plan is a greedy set cover (a heuristic, not an optimal or minimal one) run over the rows of the exposure query: a node covers an exposure only if it lies on every returned path. The target version (an exact advisory-reported release, not a range) is then re-checked against every advisory for that package, so a version another advisory in the loaded feed reopens is skipped (or flagged when no known version is safe). It checks the named version only, not every later release.
