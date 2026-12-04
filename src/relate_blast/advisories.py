@@ -88,27 +88,33 @@ def _canon(eco: str, name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower() if eco == "PyPI" else name.lower()
 
 
+def _check(r: dict) -> None:
+    """Raise ValueError unless every field has the type the graph and the version comparison need."""
+    ok = all(isinstance(r.get(k), str) and r[k] for k in ("id", "ecosystem", "package", "severity"))
+    ok = ok and isinstance(r.get("summary") or "", str)
+    ok = ok and all(isinstance(r.get(k) or [], list) and all(isinstance(x, str) for x in r.get(k) or []) for k in ("aliases", "versions"))
+    ok = ok and isinstance(r.get("ranges"), list) and all(
+        isinstance(x, dict) and all(isinstance(v, str) for v in x.values()) for x in r["ranges"])
+    if not ok:
+        raise ValueError(f"invalid advisory record, feed left unchanged: {str(r)[:120]}")
+
+
 def load_records(store: Store, records: list[dict]) -> int:
     """Upsert advisories then recompute AFFECTS edges (one write session). Returns number of AFFECTS edges."""
-    for r in records:  # validate BEFORE deleting the existing feed (writes autocommit)
-        if not all(isinstance(r.get(k), str) and r[k] for k in ("id", "ecosystem", "package", "severity")):
-            raise ValueError(f"invalid advisory record, feed left unchanged: {str(r)[:120]}")
-        if not (isinstance(r.get("ranges"), list) and all(isinstance(x, dict) for x in r["ranges"]) and isinstance(r.get("versions", []), list)):
-            raise ValueError(f"invalid ranges/versions in {r['id']}, feed left unchanged")
-    rows = [
-        {
-            "id": r["id"],
-            "key": f'{r["id"]}|{r["ecosystem"]}:{r["package"]}',
-            "severity": r["severity"],
-            "summary": r["summary"],
-            "aliases": r["aliases"],
-            "ranges": json.dumps(r["ranges"]),
-            "versions": json.dumps(r.get("versions", [])),
-            "eco": r["ecosystem"],
-            "pkg": r["package"],
-        }
-        for r in records
-    ]
+    merged: dict[str, dict] = {}
+    for r in records:  # validate and normalise BEFORE touching the existing feed (writes autocommit)
+        _check(r)
+        key = f'{r["id"]}|{r["ecosystem"]}:{r["package"]}'
+        m = merged.setdefault(key, {"id": r["id"], "key": key, "severity": r["severity"], "summary": r.get("summary") or "",
+                                    "aliases": set(), "ranges": [], "versions": set(), "eco": r["ecosystem"], "pkg": r["package"]})
+        # two rows with one key are one advisory on one package: union them, so stored ranges and AFFECTS edges agree
+        m["aliases"].update(r.get("aliases") or [])
+        m["versions"].update(r.get("versions") or [])
+        m["ranges"] += [x for x in r["ranges"] if x not in m["ranges"]]
+        if sev_rank(r["severity"]) > sev_rank(m["severity"]):
+            m["severity"] = r["severity"]
+    rows = [{**m, "aliases": sorted(m["aliases"]), "versions": json.dumps(sorted(m["versions"])), "ranges": json.dumps(m["ranges"])}
+            for m in merged.values()]
     with store.session(write=True) as db:
         # every version comparison runs here, before the first write: a record that cannot be compared raises with the old feed intact
         edges = _edges(rows, list(db.execute(_PKGS)))
