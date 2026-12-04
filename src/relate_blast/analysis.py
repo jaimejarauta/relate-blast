@@ -91,31 +91,15 @@ def summarize(rows: list[dict]) -> list[dict]:
 def diff_rows(before: list[dict], after: list[dict]) -> tuple[list[dict], list[dict], int]:
     """Introduced, resolved and unchanged exposure between two summarized row sets.
 
-    Keyed by (advisory, package name). A pair new to one side is introduced/resolved; a pair on
-    both sides counts the extra affected versions when one side holds more of them (lodash 4.17.15
-    kept and 4.17.21 added), so a version already covered by an advisory cannot be added unseen.
+    The unit is (advisory, ecosystem, package, version); npm's ``#n`` suffix for a second copy of the same
+    version is dropped. A one-for-one swap of affected versions is one resolved plus one introduced,
+    so any new affected version fails a CI gate even when the count stays flat.
     """
-    def group(rows):
-        g: dict[tuple, dict[str, dict]] = defaultdict(dict)
-        for r in rows:
-            name, ver = r["package"].rsplit("@", 1)
-            g[(r["advisory"], name)][ver] = r
-        return g
+    def keyed(rows):
+        return {(r["advisory"], r["package"].split("#")[0]): r for r in rows}
 
-    b, a = group(before), group(after)
-
-    def extra(x, y):  # rows of x that y lacks, when x has more affected versions of the pair than y
-        out = []
-        for k, vs in x.items():
-            if k not in y:
-                out += vs.values()
-            elif len(vs) > len(y[k]):
-                out += [r for v, r in vs.items() if v not in y[k]]
-        return out
-
-    new, gone = extra(a, b), extra(b, a)
-    steady = sum(1 for k in a if k in b and len(a[k]) == len(b[k]))
-    return new, gone, steady
+    b, a = keyed(before), keyed(after)
+    return [a[k] for k in a if k not in b], [b[k] for k in b if k not in a], len(a.keys() & b.keys())
 
 
 def safe_version(index: dict, pkg_id: str, start: str) -> tuple[str | None, list[str]]:
