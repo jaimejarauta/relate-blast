@@ -37,11 +37,14 @@ def _chunks(rows: list, n: int = BATCH):
         yield rows[i : i + n]
 
 
-def _disambiguate(db, locks: list[Lock]) -> None:
+def _disambiguate(db, locks: list[Lock]) -> list[str]:
     """Directory-derived project names must not merge different directories (two ``api/`` repos).
 
     A directory a stored project already owns keeps that project's name, whatever it was scanned with. Otherwise
     a colliding name gets a short hash of its directory appended; explicit --name is never changed.
+    A lockfile in a directory of a stored multi-directory project is left out of the batch (returned as a
+    message): replacing that project from one directory would drop the others, and a second project for
+    the same lockfile would double its exposure. Rescan all its directories with the project's --name.
     """
     dirs_of = lambda lk: os.path.dirname(_key(lk.lockfile))
     stored = {}
@@ -56,6 +59,10 @@ def _disambiguate(db, locks: list[Lock]) -> None:
     for lk in locks:
         if lk.auto_name and dirs_of(lk) not in owner:
             by_name.setdefault(lk.project, set()).add(dirs_of(lk))
+    multi = {d: n for n, ds in stored.items() if len(ds) > 1 for d in ds}
+    skipped = [f"{d} is part of project {multi[d]!r}, which spans several directories: rescan them all with --name {multi[d]}"
+               for d in dict.fromkeys(dirs_of(lk) for lk in locks if lk.auto_name) if d in multi]
+    locks[:] = [lk for lk in locks if not (lk.auto_name and dirs_of(lk) in multi)]
     for lk in locks:
         if not lk.auto_name:
             continue
@@ -68,13 +75,13 @@ def _disambiguate(db, locks: list[Lock]) -> None:
         clash = len(by_name[lk.project]) > 1 or lk.project in stored  # a stored project spanning other directories is never replaced here
         if clash:
             lk.project = f"{lk.project}-{hashlib.sha1(d.encode()).hexdigest()[:6]}"
-
+    return skipped
 
 
 def ingest(store: Store, locks: list[Lock]) -> dict:
     """Replace each named project with the given lockfile(s), then relink advisories."""
     with store.session(write=True) as db:
-        _disambiguate(db, locks)
+        skipped = _disambiguate(db, locks)
         for name in {lk.project for lk in locks}:
             db.execute(
                 "MATCH (p:Project {name: $n}) OPTIONAL MATCH (p)-[r:DIRECT]->() DELETE r", {"n": name}
@@ -117,6 +124,7 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
         "packages": sum(len(lk.packages) for lk in locks),
         "edges": sum(len(lk.edges) for lk in locks),
         "affects": n_aff,
+        "skipped": skipped,
     }
 
 
