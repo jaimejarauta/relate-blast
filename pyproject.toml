@@ -9,7 +9,7 @@ description = "Blast: the dependency blast-radius graph, built on Relate (Neo4j'
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-dependencies = ["relate-db>=1.5.0,<2", "mcp>=1.30,<2"]
+dependencies = ["relate-db>=1.5.0,<2", "mcp>=1.30,<2", "packaging>=23"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

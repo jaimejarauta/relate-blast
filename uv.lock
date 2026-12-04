@@ -648,6 +648,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },
+    { name = "packaging" },
     { name = "relate-db" },
 ]
 
@@ -659,6 +660,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "mcp", specifier = ">=1.30,<2" },
+    { name = "packaging", specifier = ">=23" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "relate-db", specifier = ">=1.5.0,<2" },
 ]

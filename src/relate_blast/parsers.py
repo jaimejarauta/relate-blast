@@ -8,6 +8,8 @@ import re
 import tomllib
 from dataclasses import dataclass, field
 
+from packaging.markers import InvalidMarker, Marker
+
 LOCKFILES = {
     "package-lock.json": "npm",
     "uv.lock": "PyPI",
@@ -235,7 +237,7 @@ def parse_cargo(path: str, project: str) -> Lock:
     return lock
 
 
-_PIN = re.compile(r"^([A-Za-z0-9_.\-]+)\s*(?:\[[^\]]*\])?\s*==\s*([0-9][A-Za-z0-9_.+!\-]*)\s*(?:;.*)?$")
+_PIN = re.compile(r"^([A-Za-z0-9_.\-]+)\s*(?:\[[^\]]*\])?\s*==\s*([0-9][A-Za-z0-9_.+!\-]*)\s*(?:;\s*(.*))?$")
 _INCLUDE = re.compile(r"^(?:-r|--requirement)(?:=|\s*)(\S.*)$")
 
 
@@ -267,12 +269,24 @@ def _requirement_lines(path: str, seen: set[str]):
             yield line
 
 
-def parse_requirements(path: str, project: str) -> Lock:
+def _marker_active(marker: str, python: str | None) -> bool:
+    """Evaluate a PEP 508 marker for this machine, or for Python ``python`` ("3.10") when given."""
+    env = {"python_version": python, "python_full_version": python + ".0"} if python else None
+    return Marker(marker).evaluate(env)
+
+
+def parse_requirements(path: str, project: str, python: str | None = None) -> Lock:
     lock = Lock(project, "PyPI", path)
     for line in _requirement_lines(path, set()):
         m = _PIN.match(line)
         if m:
-            lock.direct[_add(lock, m.group(1), m.group(2))] = False
+            try:
+                active = _marker_active(m.group(3), python) if m.group(3) else True
+            except InvalidMarker:
+                lock.skipped.append(line)
+                continue
+            if active:  # a pin whose marker is false is not installed here, so it is not in the graph
+                lock.direct[_add(lock, m.group(1), m.group(2))] = False
         elif not line.startswith("-") or line.startswith(("-e", "--editable")):
             lock.skipped.append(line)  # unpinned, ranged, URL or editable: not a version Blast can match
     return lock
@@ -299,11 +313,13 @@ def find_lockfiles(path: str) -> list[str]:
     return found
 
 
-def parse_lockfile(path: str, project: str | None = None) -> Lock:
+def parse_lockfile(path: str, project: str | None = None, python: str | None = None) -> Lock:
     base = os.path.basename(path)
     if base not in PARSERS:
         raise ValueError(f"unsupported lockfile {base!r}; supported: {', '.join(PARSERS)}")
     proj = project or os.path.basename(os.path.dirname(os.path.abspath(path))) or "project"
-    lock = PARSERS[base](path, proj)
+    if python is not None and not re.fullmatch(r"\d+\.\d+", python):
+        raise ValueError(f"--python expects a version like 3.12, got {python!r}")
+    lock = PARSERS[base](path, proj, python) if base == "requirements.txt" else PARSERS[base](path, proj)
     lock.auto_name = project is None
     return lock
