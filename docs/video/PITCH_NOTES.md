@@ -162,3 +162,11 @@ v6 is v5 with the same pictures and the same words; only two sentences of the vo
 Build: `tools/tts_kokoro.py v6`, then `tools/make_video_v3.py v6`. `tools/narration_v6.py` imports the v5 script,
 swaps the two sentences and sets `STAGE = "v5"`, so the build reuses the v5 stage and its cached scenes: 2 sentences
 synthesised, 2 of 8 scenes rendered, 31 s.
+
+## v7 (claims narrowed after the second audit)
+
+v6 said "the one upgrade that fixes them" and "check any upgrade". The tool recommends a candidate version checked against
+the loaded advisories, and `blast diff` compares two lockfiles. v7 changes only those lines (answer, check, AI and end
+scenes, and "exact path" to "shortest path"), and the AI scene says on screen and in the voice that the exchange is an
+illustration. Stage `tools/video_v7.html`, script `tools/narration_v7.py` (imports v6). 88.1 s.
+Build: `tools/tts_kokoro.py v7`, then `tools/make_video_v3.py v7`.
