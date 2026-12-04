@@ -115,6 +115,7 @@ def _keep_other_lockfiles(db, locks: list[Lock]) -> None:
     rather than silently dropping its packages.
     """
     have = {_key(lk.lockfile) for lk in locks}
+    target = next((lk.target for lk in locks if lk.target != (None, None)), (None, None))  # siblings are read for the same target
     for name in sorted({lk.project for lk in locks}):
         for r in db.execute("MATCH (p:Project {name: $n}) RETURN p.lockfiles AS l", {"n": name}):
             for stored in r["l"] or []:
@@ -123,7 +124,7 @@ def _keep_other_lockfiles(db, locks: list[Lock]) -> None:
                 path = stored if os.path.isabs(stored) else os.path.join(ROOT, stored)
                 if not os.path.isfile(path):
                     raise ValueError(f"project {name} also holds {os.path.basename(stored)} in {os.path.dirname(stored) or '.'}, which is no longer on disk; rescan the whole project or scan it under another name")
-                locks.append(parse_lockfile(path, name))
+                locks.append(parse_lockfile(path, name, *target))
                 have.add(_norm(stored))
 
 

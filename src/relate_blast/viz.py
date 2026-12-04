@@ -142,7 +142,7 @@ h2{font:600 15px/1.2 var(--head);margin:0 0 8px;letter-spacing:.01em}
 <div class="tabs"><button id="t1" class="on">Blast radius</button><button id="t2">Exposure chains</button><button id="t3">Incident drill</button></div>
 <main><div class="card"><div id="v1"><div class="chips" id="chips"></div><svg id="g" role="img" aria-label="Blast radius graph: vulnerable package at the centre, dependent chains fanning out to projects"></svg></div>
 <div id="v2" class="hidden"><svg id="g2" role="img" aria-label="All exposure chains"></svg></div>
-<div id="v3" class="hidden"><div class="chips" id="chips3"></div><button class="chip" id="replay">&#8635; replay</button><svg id="g3" role="img" aria-label="Incident drill: a package at the centre, the ripple of dependents spreading out to every project that reaches it"></svg></div>
+<div id="v3" class="hidden"><p style="margin:0 0 6px;color:var(--mut)">The __NDRILL__ packages that most projects reach. For any other package run <code>blast drill PACKAGE</code>.</p><div class="chips" id="chips3"></div><button class="chip" id="replay">&#8635; replay</button><svg id="g3" role="img" aria-label="Incident drill: a package at the centre, the ripple of dependents spreading out to every project that reaches it"></svg></div>
 <div class="legend"><span>Severity <span class="scale"><i style="background:var(--LOW)"></i><i style="background:var(--MODERATE)"></i><i style="background:var(--HIGH)"></i><i style="background:var(--CRITICAL)"></i></span> low to critical</span>
 <span><span style="color:var(--proj)">&#9632;</span> project</span><span><span style="color:var(--neu)">&#9679;</span> package on a chain</span><span>node size = advisories</span><span>click a node: chain and upgrade path</span></div></div>
 <aside><div class="card"><h2 id="dt">Upgrade path</h2><div id="detail">Click a project or a package on the graph.</div></div>
@@ -157,7 +157,10 @@ const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.set
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const H=new URLSearchParams(location.hash.slice(1));
 /* ---------- tab switch ---------- */
-function tab(n){['1','2','3'].forEach(i=>{document.getElementById('v'+i).classList.toggle('hidden',i!==n);document.getElementById('t'+i).classList.toggle('on',i===n)})}
+let act='1';const saved={};
+function tab(n){saved[act]=[dt.textContent,detail.innerHTML];act=n; /* each tab keeps its own side panel */
+  ['1','2','3'].forEach(i=>{document.getElementById('v'+i).classList.toggle('hidden',i!==n);document.getElementById('t'+i).classList.toggle('on',i===n)});
+  if(saved[n]){dt.textContent=saved[n][0];detail.innerHTML=saved[n][1]}else if(n==='2'){dt.textContent='Exposure chains';detail.textContent='Click a project or a package on the graph.'}}
 t1.onclick=()=>tab('1');t2.onclick=()=>tab('2');t3.onclick=()=>{tab('3');if(!drilled)drawDrill(0)};
 /* ---------- blast radius (radial) ---------- */
 const g=document.getElementById('g'),VB=720,C=VB/2;let cur=null,sel=null;
@@ -381,5 +384,6 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
     return (
         TEMPLATE.replace("__SUBTITLE__", html.escape(sub))
         .replace("__CYPHER__", analysis.EXPOSURE_CYPHER.strip().replace("<", "&lt;"))
+        .replace("__NDRILL__", str(len(data["drills"])))
         .replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
     )

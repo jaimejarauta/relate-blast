@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import os
+import re
 
 from . import advisories, analysis, ingest
-from .parsers import Lock, parse_lockfile
+from .parsers import _MINORS, _PLATFORMS, Lock, parse_lockfile
 from .reach import reach_index, split_package
 from .store import Store
 from .versions import in_ranges
@@ -14,10 +15,26 @@ from .versions import in_ranges
 def compare(recs: list[dict], old_path: str, new_path: str, python: str | None = None, platform: str | None = None) -> tuple[Lock, Lock, list, list, int]:
     """Load both lockfiles into a throw-away in-memory graph under the given advisories.
 
-    Returns (old lock, new lock, introduced rows, resolved rows, unchanged count).
+    Returns (old lock, new lock, introduced rows, resolved rows, unchanged count). A target left open (no
+    ``python`` or ``platform``) that a marker depends on is compared once per possible target, so a pin whose
+    marker moves from one platform to another still shows up as introduced.
     """
-    mem = Store(":memory:")
     old, new = parse_lockfile(old_path, "before", python, platform), parse_lockfile(new_path, "after", python, platform)
+    text = old.markers + " " + new.markers
+    pys = [python] if python or not re.search(r"python_|implementation_version", text) else _MINORS
+    pfs = [platform] if platform or not re.search(r"sys_platform|platform_system|os_name", text) else list(_PLATFORMS)
+    if len(pys) * len(pfs) == 1:
+        return _compare_once(recs, old, new)
+    runs = [_compare_once(recs, *(parse_lockfile(p, n, py, pf) for p, n in ((old_path, "before"), (new_path, "after"))))
+            for py in pys for pf in pfs]
+    key = lambda r: (r["advisory"], r["package"].split("#")[0])
+    introduced = {key(r): r for run in runs for r in run[2]}
+    resolved = [r for r in runs[0][3] if all(key(r) in {key(x) for x in run[3]} for run in runs)]
+    return old, new, list(introduced.values()), resolved, min(run[4] for run in runs)
+
+
+def _compare_once(recs: list[dict], old: Lock, new: Lock) -> tuple[Lock, Lock, list, list, int]:
+    mem = Store(":memory:")
     ingest.ingest(mem, [old, new])
     advisories.load_records(mem, recs)
     rows = analysis.summarize(analysis.exposure(mem))
@@ -31,7 +48,7 @@ def _worst(rows: list[dict]) -> str:
     return max((r["severity"] for r in rows), key=advisories.sev_rank)
 
 
-def lockfile_verdict(store: Store, project: str, candidate: str, python: str | None = None) -> dict:
+def lockfile_verdict(store: Store, project: str, candidate: str, python: str | None = None, platform: str | None = None) -> dict:
     """Gate for an agent: does the candidate lockfile add affected versions to what ``project`` has now?"""
     recs = advisories.export_records(store)
     if not recs:
@@ -46,7 +63,10 @@ def lockfile_verdict(store: Store, project: str, candidate: str, python: str | N
     current = stored[0] if os.path.isabs(stored[0]) else os.path.join(ingest.ROOT, stored[0])
     if not os.path.isfile(current) or not os.path.isfile(candidate):
         return {"verdict": "inconclusive", "reason": "The current or the candidate lockfile is not on disk."}
-    old, new, introduced, resolved, _ = compare(recs, current, candidate, python)
+    if os.path.samefile(current, candidate):
+        return {"verdict": "inconclusive", "reason": f"The candidate is the same file the graph was scanned from ({base}), so an in-place edit has no baseline. "
+                "Save the old version first (for example git show HEAD:<path>) and pass the edited file against it with `blast diff`, or pass the edited file as a copy."}
+    old, new, introduced, resolved, _ = compare(recs, current, candidate, python, platform)
     out = {"project": project, "introduced": len(introduced), "resolved": len(resolved), "unchecked_lines": len(new.skipped),
            "new_findings": [{"advisory": r["advisory"], "severity": r["severity"], "package": r["package"].split(":", 1)[-1]}
                             for r in sorted(introduced, key=lambda r: -advisories.sev_rank(r["severity"]))[:10]]}
@@ -70,6 +90,8 @@ def bump_verdict(store: Store, project: str, spec: str) -> dict:
     eco, name, ver = split_package(spec)
     if not ver:
         return {"verdict": "inconclusive", "reason": "Give the bump as name@version."}
+    if not advisories.export_records(store):
+        return {"verdict": "inconclusive", "reason": "No advisory feed is loaded, so nothing can be checked. Load one first."}
     index, nodes = reach_index(store)
     if project not in index:
         return {"verdict": "inconclusive", "reason": f"Unknown project {project!r}. Use list_projects to see the names."}

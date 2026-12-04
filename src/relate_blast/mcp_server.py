@@ -85,14 +85,16 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
         return reach.drill(store, package)
 
     @mcp.tool()
-    def check_lockfile_change(project: str, candidate_lockfile: str | None = None, bump: str | None = None) -> dict:
+    def check_lockfile_change(project: str, candidate_lockfile: str | None = None, bump: str | None = None, python: str | None = None, platform: str | None = None) -> dict:
         """Pre-commit gate. Give a project and either a candidate lockfile path or a single `name@version` bump.
 
         Returns verdict pass, fail or inconclusive with a plain-language reason. A lockfile is compared with the project's
-        current one (new findings fail it); a bump checks that exact version against the loaded advisories only.
+        current one (new findings fail it); a bump checks that exact version against the loaded advisories only. `python` (like 3.12) and `platform`
+        (linux, darwin or win32) set the target for requirements.txt markers; left out, every target counts as possible.
+        A candidate that is the very file the graph was scanned from is inconclusive: pass a copy.
         """
         if candidate_lockfile:
-            return gate.lockfile_verdict(store, project, candidate_lockfile)
+            return gate.lockfile_verdict(store, project, candidate_lockfile, python, platform)
         if bump:
             return gate.bump_verdict(store, project, bump)
         return {"verdict": "inconclusive", "reason": "Give candidate_lockfile or bump."}

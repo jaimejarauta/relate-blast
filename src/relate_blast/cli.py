@@ -198,7 +198,7 @@ def cmd_spof(a, store):
     if a.json:
         print(json.dumps(rows, indent=1))
         return
-    print("Packages reached by the most projects, nearest first. score = sum over projects of 1 / (1 + hops).")
+    print("Packages ranked by score = sum over projects of 1 / (1 + hops to the nearest copy): closer and wider rank higher.")
     for r in rows:
         print(f"{clean(r['package']):<34} {r['count']} projects  nearest {r['nearest']} hop(s)  score {r['score']:<5} {clean(', '.join(r['projects']))}")
 
@@ -280,7 +280,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("drill", cmd_drill, "incident drill: treat a package as compromised and list every project that reaches it")
     sp.add_argument("package", help="[ecosystem:]name[@version], like npm:braces or npm:lodash@4.17.15")
     sp.add_argument("--json", action="store_true")
-    sp = add("spof", cmd_spof, "single points of failure: packages that the most projects reach, nearest first")
+    sp = add("spof", cmd_spof, "single points of failure: packages ranked by how widely and how closely projects reach them")
     sp.add_argument("--limit", type=int, default=15)
     sp.add_argument("--json", action="store_true")
     sp = add("viz", cmd_viz, "write a self-contained HTML graph of the exposure")

@@ -889,13 +889,19 @@ def test_spof_ranks_shared_and_near_packages_first(demo_store):
     assert all(rows[i]["score"] >= rows[i + 1]["score"] for i in range(len(rows) - 1))
 
 
-def test_lockfile_gate_and_bump_verdicts():
+def test_lockfile_gate_and_bump_verdicts(tmp_path):
+    import shutil
+
     from relate_blast import gate
     s = Store("data/blast.rl")
     bad = gate.lockfile_verdict(s, "webshop", "examples/candidates/webshop-next/package-lock.json")
     assert bad["verdict"] == "fail" and bad["introduced"] == 36 and "Fail:" in bad["reason"] and "axios" in bad["reason"]
-    same = gate.lockfile_verdict(s, "webshop", "examples/webshop/package-lock.json")
+    copy = tmp_path / "package-lock.json"
+    shutil.copy("examples/webshop/package-lock.json", copy)
+    same = gate.lockfile_verdict(s, "webshop", str(copy))
     assert same["verdict"] == "pass" and same["introduced"] == 0
+    # the file the graph was scanned from has no separate baseline: an in-place edit must not "pass"
+    assert gate.lockfile_verdict(s, "webshop", "examples/webshop/package-lock.json")["verdict"] == "inconclusive"
     assert gate.lockfile_verdict(s, "nope", "examples/webshop/package-lock.json")["verdict"] == "inconclusive"
     assert gate.bump_verdict(s, "webshop", "npm:lodash@4.17.21")["verdict"] == "fail"
     assert gate.bump_verdict(s, "webshop", "npm:lodash@4.18.0")["verdict"] == "pass"
@@ -972,3 +978,44 @@ def test_viewer_embeds_the_incident_drill(demo_store):
     assert [p["project"] for p in d["projects"]] == [p["project"] for p in reach.drill(demo_store, "npm:braces")["projects"]]
     assert all(p["chain"][0] == p["project"] and p["hops"] == len(p["chain"]) - 2 for p in d["projects"])
     assert "Incident drill" in html
+
+
+def test_gate_catches_a_pin_whose_marker_moves_to_another_platform(tmp_path):
+    from relate_blast import cli
+    db = _pillow_feed(tmp_path)
+    for d, plat in (("old", "win32"), ("new", "linux")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "requirements.txt").write_text(f'pillow==9.5.0 ; sys_platform == "{plat}"\n')
+    old, new = str(tmp_path / "old" / "requirements.txt"), str(tmp_path / "new" / "requirements.txt")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new"])  # no target given: every platform is checked on its own
+    assert e.value.code == 1
+    cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--platform", "darwin"])  # neither side installs it there
+
+
+def test_the_gate_tool_takes_a_target_and_the_bump_check_needs_a_feed(tmp_path):
+    from relate_blast import gate
+    bare = Store(":memory:")
+    ingest.scan_paths(bare, ["examples/webshop"])
+    assert gate.bump_verdict(bare, "webshop", "npm:lodash@4.17.15")["verdict"] == "inconclusive"
+    db = _pillow_feed(tmp_path)
+    s = Store(db)
+    for d, plat in (("old", "win32"), ("new", "linux")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "requirements.txt").write_text(f'pillow==9.5.0 ; sys_platform == "{plat}"\n')
+    ingest.scan_paths(s, [str(tmp_path / "old")], project="app")
+    new = str(tmp_path / "new" / "requirements.txt")
+    assert gate.lockfile_verdict(s, "app", new)["verdict"] == "fail"
+    assert gate.lockfile_verdict(s, "app", new, None, "darwin")["verdict"] == "pass"
+
+
+def test_rescan_reads_the_sibling_lockfile_for_the_same_target(tmp_path):
+    import shutil
+    shutil.copy("examples/webshop/package-lock.json", tmp_path / "package-lock.json")
+    (tmp_path / "requirements.txt").write_text('pillow==9.5.0 ; sys_platform == "win32"\n')
+    s = Store(":memory:")
+    count = lambda: s.run("MATCH (p:Package {name: 'pillow'}) RETURN count(p) AS n")[0]["n"]
+    ingest.scan_paths(s, [str(tmp_path)], project="app", platform="linux")
+    assert count() == 0
+    ingest.scan_paths(s, [str(tmp_path / "package-lock.json")], project="app", platform="linux")
+    assert count() == 0

@@ -30,6 +30,8 @@ class Lock:
     edges: set[tuple[str, str]] = field(default_factory=set)
     direct: dict[str, bool] = field(default_factory=dict)  # id -> is_dev
     skipped: list[str] = field(default_factory=list)  # requirement lines that carry no exact pin (the diff gate cannot vouch for them)
+    markers: str = ""  # every PEP 508 marker seen in a requirements file, so a gate knows which targets matter
+    target: tuple = (None, None)  # (python, platform) the file was read for
     auto_name: bool = False  # project name derived from the directory (may collide: ingest disambiguates)
 
 
@@ -288,17 +290,19 @@ def _marker_active(marker: str, python: str | None, platform: str | None) -> boo
     full = "python_full_version" in marker or "implementation_version" in marker
     pythons = [python] if python else _MINORS if "python_version" in marker or full else [None]
     plats = [platform] if platform else list(_PLATFORMS) if re.search(r"sys_platform|platform_system|os_name", marker) else [None]
-    for py in pythons:
-        for pf in plats:
-            patches = ([py] if py and py.count(".") == 2 else [f"{py}.{p}" for p in range(31)]) if py and full else [None]
-            for patch in patches:
-                env = dict(_PLATFORMS[pf]) if pf else {}
-                if py:
-                    env["python_version"] = ".".join(py.split(".")[:2])
-                    if patch:
-                        env["python_full_version"] = patch
-                if m.evaluate(env or None):
-                    return True
+    machines = ["x86_64", "arm64", "aarch64", "AMD64"] if "platform_machine" in marker else [None]  # the CPU is never a target option
+    for py, pf, mc in ((a, b, c) for a in pythons for b in plats for c in machines):
+        patches = ([py] if py and py.count(".") == 2 else [f"{py}.{p}" for p in range(31)]) if py and full else [None]
+        for patch in patches:
+            env = dict(_PLATFORMS[pf]) if pf else {}
+            if mc:
+                env["platform_machine"] = mc
+            if py:
+                env["python_version"] = ".".join(py.split(".")[:2])
+                if patch:
+                    env["python_full_version"] = patch
+            if m.evaluate(env or None):
+                return True
     return False
 
 
@@ -307,6 +311,7 @@ def parse_requirements(path: str, project: str, python: str | None = None, platf
     for line in _requirement_lines(path, set()):
         m = _PIN.match(line)
         if m:
+            lock.markers += " " + (m.group(3) or "")
             try:
                 active = _marker_active(m.group(3), python, platform) if m.group(3) else True
             except InvalidMarker:
@@ -351,4 +356,5 @@ def parse_lockfile(path: str, project: str | None = None, python: str | None = N
         raise ValueError(f"--platform expects one of {', '.join(_PLATFORMS)}, got {platform!r}")
     lock = PARSERS[base](path, proj, python, platform) if base == "requirements.txt" else PARSERS[base](path, proj)
     lock.auto_name = project is None
+    lock.target = (python, platform)
     return lock

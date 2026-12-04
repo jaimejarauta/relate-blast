@@ -17,7 +17,7 @@ git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast   # ru
 uv sync --frozen && . .venv/bin/activate    # locked install; the activation line is for macOS/Linux
 # without uv: python3 -m venv .venv && . .venv/bin/activate && pip install -e .
 blast drill npm:braces                 # 1. what if braces were compromised? the three JavaScript projects reach it, none directly
-blast spof --limit 5                   # 2. the packages that the most projects depend on, nearest first
+blast spof --limit 5                   # 2. packages ranked by how widely and how closely projects reach them
 blast shared                           # 3. 12 vulnerable versions are shared by two or more projects
 blast fix --limit 4                    # 4. upgrade plan; steps 3 and 4 (express, lodash) each help several projects
 blast why decode-uri-component         # 5. the chain, five dependencies deep, that a scanner shows as one line
@@ -27,7 +27,7 @@ blast cypher                           # the main queries Blast runs
 blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # 8. the three projects that reach one lodash node
 ```
 
-In the viewer, pick a vulnerable package from the chips at the top, then click a project to see its chain and the upgrade path. The Incident drill tab does the same for `blast drill`: pick a package and a ripple spreads out hop by hop to every project that reaches it, with the "3 of 5" count and the shortest chains. `docs/blast-demo.html` is a prebuilt copy that you can open directly.
+In the viewer, pick a vulnerable package from the chips at the top, then click a project to see its chain and the upgrade path. The Incident drill tab does the same for `blast drill`: pick one of the most widely reached packages (`blast drill` covers any other) and a ripple spreads out hop by hop to every project that reaches it, with the "3 of 5" count and the shortest chains. `docs/blast-demo.html` is a prebuilt copy that you can open directly.
 
 To rebuild the store from the bundled lockfiles and advisories, write to a fresh file: `blast --db demo-rebuild.rl demo`. The graph and the results come out the same. The file itself differs because it records scan times.
 
@@ -166,7 +166,7 @@ The advisory data is an OSV snapshot taken on 2026-11-29, and the counts above a
 | `blast exposure` | Lists which advisories reach which project in the loaded graph, and through which chain. |
 | `blast fix` | Prints the greedy upgrade plan. It reports `own`, `downstream` and `no fix available` separately. |
 | `blast drill [ECO:]PKG[@VER]` | The incident drill. Treats a package as compromised, with no advisory needed, and lists every project that reaches it, with the shortest chain and the number of hops. |
-| `blast spof` | Ranks packages by how many projects reach them. A project counts 1 / (1 + hops to its nearest copy), so near and shared packages rank first. It counts concentration only, not maintainers. |
+| `blast spof` | Ranks packages by a score. Each project adds 1 / (1 + hops to its nearest copy), so a package that projects use directly or close by can rank above one that more projects reach deep down. It counts concentration only, not maintainers. |
 | `blast shared` | Lists vulnerable package versions that several projects reach. |
 | `blast cypher` | Prints the six main traversal and lookup queries. It does not list the advisory read behind `fix` or the writes in `ingest.py` and `advisories.py`. |
 | `blast why PKG[@VER]` | Prints one shortest chain per project and package version. Chains deeper than 64 edges are not followed. `blast exposure` shows one row per project, advisory and package. |

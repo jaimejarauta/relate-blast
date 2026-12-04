@@ -23,13 +23,13 @@ Scanners such as `npm audit`, `pip-audit` and Dependabot work one project at a t
 It answers the questions that need every project in one place.
 
 - **What if this package were compromised?** `blast drill npm:braces` lists every project that reaches `braces`, direct or transitive, with the shortest chain. In the demo, three of the five projects reach it, all two levels down, and none depends on it directly. No advisory is needed, so you can run it the day a package is reported hijacked. (`blast drill`)
-- **Which projects share a vulnerable package?** In the demo, one `lodash` version is reached by three of the five projects, and one `express` version by two. Twelve vulnerable versions are shared in total. (`blast shared`)
+- **Which projects share a vulnerable package?** In the demo, one `lodash` version is reached by three of the five projects. (`blast shared`)
 - **Why is a project exposed?** Blast prints the shortest chain, for example `legacy-build -> webpack-dev-server -> ... -> decode-uri-component`, five dependencies deep. (`blast why`)
 - **Which upgrades matter most?** A greedy plan ranks upgrades by how many exposures they could clear. In the demo, the first four steps could clear about two thirds of all exposures. A parent package only clears what sits below it if its new release drops the vulnerable dependency, and Blast cannot check that. (`blast fix`)
 - **Does a lockfile change make things worse?** Blast compares a candidate lockfile with the current one. The demo candidate removes 23 findings and adds 36, mostly in `axios`. A finding is one advisory on one package version. In eight of the 23 removals, the same advisory still affects the package at another version. With `--fail-on-new` the command exits with an error when any new affected version appears, so CI can block the change.
 - **Can a coding agent ask first?** An MCP server lets an agent run the drill, check a package, or ask for a pass or fail on a candidate lockfile before it commits. We point judges at its read-only mode, which cannot change the store.
-- **What is concentrated?** `blast spof` ranks the packages that the most projects reach, nearest first. It counts package concentration only, not maintainers.
-- **What does it look like?** `blast viz` writes an offline page with the vulnerable package in the middle and the chains to your projects around it. Its Incident drill tab ripples out from any package you pick, hop by hop, to the projects that reach it.
+- **What is concentrated?** `blast spof` ranks packages by how widely and how closely projects reach them, so a package that two projects use directly can rank above one that three projects bury deep. It counts package concentration only, not maintainers.
+- **What does it look like?** `blast viz` writes an offline page with the vulnerable package in the middle and the chains to your projects around it. Its Incident drill tab ripples out from one of the most widely reached packages, hop by hop, to the projects that reach it.
 
 Blast knows only the advisories it has loaded, and it matches by version, not by whether your code calls the vulnerable function. Its upgrade targets are advisory-reported versions, re-checked against every loaded advisory for that package.
 
@@ -62,15 +62,14 @@ Run these from a fresh clone. The comments show what you should see.
 git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast
 uv sync --frozen && . .venv/bin/activate   # locked install for macOS/Linux; tested with Python 3.12, relate-db 1.5.0, mcp 1.30.0
 # without uv: python3 -m venv .venv && . .venv/bin/activate && pip install -e .
-blast drill npm:braces          # 3 of 5 projects reach it, two hops down, none directly
-blast shared                    # 12 vulnerable versions shared by two or more projects; lodash@4.17.15 reaches three of the five
-blast fix --limit 4             # 208 exposures; the four steps shown could clear 142 of them, if the new releases drop the vulnerable dependencies
-blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # 36 introduced, 23 resolved, 5 unchanged
-blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # admin-portal, legacy-build, webshop
+blast drill npm:braces          # three of the five projects reach it, none directly
+blast shared                    # the vulnerable versions that several projects share
+blast fix --limit 4             # the first upgrade steps; they could clear most exposures if the new releases drop the vulnerable dependencies
+blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # what the candidate lockfile adds and removes
 blast --db demo-rebuild.rl demo # rebuild the graph from the bundled lockfiles into a fresh file
 ```
 
 The committed store, `data/blast.rl`, is already built and works offline. Scan your own projects into your own file with `blast --db my.rl scan DIR`, not into the committed one. The only network call is `blast advisories sync`, which sends the ecosystem, name and version of each stored package to osv.dev. A store built from your own scans holds the absolute paths of your lockfiles, and `run_cypher` can return them, so do not share it.
 
 ## Screenshots to upload
-`docs/shots/01-blast-radius.png`, `docs/shots/02-upgrade-path.png`, `docs/shots/03-shared-lodash.png`, a terminal capture of `blast fix`, and the MCP `check_blast_radius` call in an MCP client.
+`docs/shots/01-blast-radius.png`, `docs/shots/02-upgrade-path.png`, `docs/shots/03-shared-lodash.png`, `docs/shots/04-incident-drill.png`, a terminal capture of `blast fix`, and the MCP `check_blast_radius` call in an MCP client.
