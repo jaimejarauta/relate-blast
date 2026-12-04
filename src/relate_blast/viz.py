@@ -167,7 +167,7 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 <p class="lede">Your projects on the left, the packages they install directly next, then the packages further down. Click a name to see only its chains.</p>
 <div class="gwrap"><svg id="g2" role="img" aria-label="All chains from projects to packages with known flaws, in columns"></svg></div></section>
 <section id="v3" role="tabpanel" aria-labelledby="t3" class="hidden"><h2>If this package were compromised tomorrow, who is affected?</h2>
-<p class="lede">No advisory is needed. These are the __NDRILL__ packages that most projects reach. For any other package run <code>blast drill PACKAGE</code>.</p>
+<p class="lede">No known flaw is needed. These are the __NDRILL__ packages that most projects reach. For any other package run <code>blast drill PACKAGE</code>.</p>
 <p class="answer" id="a3"></p>
 <div class="chips" id="chips3" role="group" aria-label="Packages to drill"></div><p style="margin:0 0 8px"><button class="plain" id="replay">Replay the spread</button></p>
 <div class="gwrap"><svg id="g3" role="img" aria-label="Incident drill: a package in the middle, the damage spreading out step by step to every project that reaches it"></svg></div></section>
@@ -178,7 +178,7 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 <span data-for="3"><i class="sw ink"></i> the package assumed compromised</span>
 <span data-for="13">dotted rings: steps away from the package</span></div></div>
 <aside aria-live="polite"><h3 id="dt">Chain and upgrade path</h3><div id="detail">Click a project or a package in the picture.</div></aside></main>
-<div class="wrap below"><h2>Upgrades that clear the most exposure</h2>
+<div class="wrap below"><h2>Which upgrades fix the most?</h2>
 <p class="lede">Work down the list. Each row clears what the rows above it leave open.</p><div id="plan"></div>
 <details><summary>The query behind the first picture</summary><pre>__CYPHER__</pre></details>
 <p class="scope">__SUBTITLE__</p></div>
@@ -243,7 +243,7 @@ function drawFocus(i){
     if(n.project)el('rect',{x:-8,y:-8,width:16,height:16,rx:2,fill:'var(--acc)'},gg);
     else if(isC)el('circle',{r:16,fill:wc,style:'stroke:var(--fg);stroke-width:2'},gg);
     else el('circle',{r:s?Math.min(5+Math.sqrt(adv)*1.6,13):5,fill:s?col(s):'var(--neu)'},gg);
-    const full=n.project?n.id:short(n.id)+(s?`, worst ${sevName(s)}, ${adv} ${plural(adv,'advisory','advisories')}`:'');
+    const full=n.project?n.id:short(n.id)+(s?`, worst ${sevName(s)}, ${adv} known ${plural(adv,'flaw','flaws')}`:'');
     if(isC){const t=el('text',{y:36,'text-anchor':'middle',style:'font-weight:700;font-size:13px'},gg);t.textContent=f.label}
     else label(gg,x,y,n,n.project?n.id:short(n.id),full,labels);
     wire(gg,full,()=>pick(n.id));nodes[n.id]={n,gg}});
@@ -274,8 +274,8 @@ function setHL(pathsOn){
 }
 function summary(){
   setHL([]);const f=cur,na=f.advisories.length;dt.textContent='About '+f.label;
-  detail.innerHTML=`<p>${na} ${plural(na,'advisory','advisories')} on this package, found along ${f.total_paths} ${plural(f.total_paths,'chain','chains')}.</p>
-  <p>${f.fix_to?`Upgrading to <b>${esc(f.name)} ${esc(f.fix_to)}</b> addresses all of them${f.reopened_by&&f.reopened_by.length?' (an advisory reopens lower versions: '+f.reopened_by.map(esc).join(', ')+')':''}.`:'No safe version is known: an advisory has no released fix, or reopens every candidate.'}</p>
+  detail.innerHTML=`<p>${na} known ${plural(na,'flaw','flaws')} on this package. They reach your projects along ${f.total_paths} ${plural(f.total_paths,'chain','chains')}.</p>
+  <p>${f.fix_to?`Upgrading to <b>${esc(f.name)} ${esc(f.fix_to)}</b> addresses all of them${f.reopened_by&&f.reopened_by.length?' (a flaw returns in lower versions: '+f.reopened_by.map(esc).join(', ')+')':''}.`:'No safe version is known. One flaw has no fix yet, or a fix brings back an older flaw.'}</p>
   <ul>`+f.advisories.slice(0,6).map(a=>`<li>${badge(a.severity)} <code>${esc(a.id)}</code><br><span class="mut">${esc((a.summary||'').length>90?(a.summary||'').slice(0,88).replace(/\s+\S*$/,'')+'…':(a.summary||''))}</span></li>`).join('')+(na>6?`<li class="mut">and ${na-6} more</li>`:'')+'</ul><p class="mut">Click a project or a package in the picture to see one chain and a way to cut it.</p>';
 }
 function steps(chain,last){return '<div class="rail">'+chain.map((n,i)=>`<div class="step"><u class="${i===0?'sq':''}" style="background:${i===0?'var(--acc)':i===chain.length-1?last:'var(--neu)'}"></u><span><code>${esc(i?short(n):n)}</code></span></div>`).join('')+'</div>'}
@@ -286,8 +286,8 @@ function pick(id){
   dt.textContent='Chain and upgrade path';
   let h=`<p>${isP?`<b>${esc(id)}</b> reaches ${esc(f.label)}`:`<code>${esc(short(id))}</code> sits on the way from ${proj.map(esc).join(', ')}`} along ${on.length} ${plural(on.length,'chain','chains')}. The shortest:</p>`+steps(p0,col(f.worst));
   const pr=p0[0],gates=(f.gates[pr]||[]).filter(n=>n!==f.id);
-  h+=`<div class="fixbox"><b>What to change.</b> ${f.fix_to?`Upgrade <code>${esc(f.name)}</code> to <b>${esc(f.fix_to)}</b>. That addresses every advisory on it in ${f.projects.map(esc).join(', ')}.`:'No safe version is known for every advisory. Replace the package or pin around <code>'+esc(f.label)+'</code>.'}
-  ${gates.length?`<br><span class="mut">Every chain from ${esc(pr)} runs through ${gates.map(n=>'<code>'+esc(short(n))+'</code>').join(', ')}. Upgrading one of them cuts the exposure too, if its new release drops the vulnerable version.</span>`:''}</div>`;
+  h+=`<div class="fixbox"><b>What to change.</b> ${f.fix_to?`Upgrade <code>${esc(f.name)}</code> to <b>${esc(f.fix_to)}</b>. That fixes every known flaw on it in ${f.projects.map(esc).join(', ')}.`:'No version fixes every known flaw. Replace the package or pin around <code>'+esc(f.label)+'</code>.'}
+  ${gates.length?`<br><span class="mut">Every chain from ${esc(pr)} runs through ${gates.map(n=>'<code>'+esc(short(n))+'</code>').join(', ')}. Upgrading one of them also cuts the chain, but only if its new release drops the vulnerable version.</span>`:''}</div>`;
   detail.innerHTML=h;
 }
 const chips=document.getElementById('chips');
@@ -308,11 +308,11 @@ D.focus.forEach((f,i)=>{const b=document.createElement('button');b.className='ch
   dt.textContent=nodes[id].n.label;detail.innerHTML=`<p>${onp.length} ${plural(onp.length,'chain runs','chains run')} through this name:</p><pre>`+onp.slice(0,8).map(p=>esc(p.join(' -> '))).join('\n')+'</pre>'}
 })();
 const pnote=t=>`<p class="mut" style="margin:0 0 6px">${t}</p>`;
-document.getElementById('plan').innerHTML=(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} ${plural(D.uncovered,'exposure is','exposures are')} not covered by any step.`):'')+(D.plan.length?
- `<table class="fp"><tr><th>Package</th><th>Severity</th><th>Upgrade to</th><th class="n" title="exposures cleared; downstream ones are unverified">Clears</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
+document.getElementById('plan').innerHTML=(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} known ${plural(D.uncovered,'flaw is','flaws are')} not covered by any step.`):'')+(D.plan.length?
+ `<table class="fp"><tr><th>Package</th><th>Severity</th><th>Upgrade to</th><th class="n" title="known flaws cleared; those further down are unverified">Clears</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
   return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td>${badge(s.worst)}</td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to):esc(s.role==='direct dependency'?'direct dependency':'parent package')}</td><td class="n">${s.own+s.downstream}</td></tr>`}).join('')+'</table>'
- :(D.uncovered?'<p>No safe upgrade is known: '+D.uncovered+' '+plural(D.uncovered,'exposure is','exposures are')+' not covered by any step.</p>':'<p>No exposure found.</p>'));
-if(D.focus.length)drawFocus(Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)));else{g.innerHTML='<text x="20" y="40">No exposure found.</text>';a1.textContent='No exposure found.'}
+ :(D.uncovered?'<p>No safe upgrade is known for '+D.uncovered+' known '+plural(D.uncovered,'flaw','flaws')+'.</p>':'<p>No known flaws found.</p>'));
+if(D.focus.length)drawFocus(Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)));else{g.innerHTML='<text x="20" y="40">No known flaws found.</text>';a1.textContent='No known flaws found.'}
 /* ---------- incident drill (ripple) ---------- */
 const g3=document.getElementById('g3');let drilled=false,timers=[],curD=0;
 function drillView(d){
@@ -427,9 +427,9 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
         "nadv": {k: len(v) for k, v in adv.items()},
         "nsev": {k: max(v.values(), key=sev_rank) for k, v in adv.items()},
     }
-    sub = (f"Scope: {len(adv)} packages with known flaws" + (f" in {project}" if project else " across all projects") +
-           f". The first picture offers the {min(MAX_FOCUS, len(adv))} that matter most and draws up to {MAX_FOCUS_PATHS} chains for each. "
-           "The tables and the command line are complete.")
+    sub = (f"This page covers the packages with known flaws" + (f" in {project}" if project else " across all projects") +
+           f". The first picture shows the {min(MAX_FOCUS, len(adv))} that matter most, with up to {MAX_FOCUS_PATHS} chains each. "
+           "The tables and the command line list everything.")
     return (
         TEMPLATE.replace("__SUBTITLE__", html.escape(sub))
         .replace("__CYPHER__", analysis.EXPOSURE_CYPHER.strip().replace("<", "&lt;"))
