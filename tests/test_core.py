@@ -557,14 +557,32 @@ def test_diff_counts_an_extra_affected_version_of_a_known_advisory(tmp_path, cap
     assert e.value.code == 1 and "introduced: 1 " in out
 
 
-def test_diff_rows_pair_growth_and_shrink():
+def test_diff_rows_uses_one_unit():
     row = lambda v, adv="A": {"advisory": adv, "package": f"npm:lodash@{v}"}
-    new, gone, steady = analysis.diff_rows([row("1")], [row("1"), row("2")])
-    assert [r["package"] for r in new] == ["npm:lodash@2"] and gone == [] and steady == 0
-    new, gone, steady = analysis.diff_rows([row("1")], [row("2")])  # same count: a version swap is not growth
-    assert new == [] and gone == [] and steady == 1
-    new, gone, _ = analysis.diff_rows([row("1"), row("2")], [row("2")])
-    assert new == [] and [r["package"] for r in gone] == ["npm:lodash@1"]
+    ids = lambda rs: sorted(r["package"] for r in rs)
+    new, gone, same = analysis.diff_rows([row("1")], [row("1"), row("2")])
+    assert ids(new) == ["npm:lodash@2"] and gone == [] and same == 1
+    new, gone, same = analysis.diff_rows([row("1")], [row("2")])  # a swap is one resolved and one introduced
+    assert ids(new) == ["npm:lodash@2"] and ids(gone) == ["npm:lodash@1"] and same == 0
+    new, gone, same = analysis.diff_rows([row("1"), row("2")], [row("3"), row("4"), row("5")])
+    assert (len(new), len(gone), same) == (3, 2, 0)
+    new, gone, same = analysis.diff_rows([row("1"), row("2")], [row("1"), row("2")])
+    assert (new, gone, same) == ([], [], 2)
+    new, gone, same = analysis.diff_rows([row("1")], [row("1#1"), row("1")])  # npm copies of one version collapse
+    assert (new, gone, same) == ([], [], 1)
+
+
+def test_diff_gate_fails_on_a_disjoint_swap(tmp_path):
+    from relate_blast import cli
+    db = str(tmp_path / "feed.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-test-lodash", "aliases": [], "ecosystem": "npm", "package": "lodash",
+                                         "severity": "HIGH", "summary": "bad", "ranges": [{"introduced": "0", "fixed": "4.18.0"}], "versions": []}])
+    old = _npm_lock(tmp_path / "old", {"lodash": "4.17.15"})
+    new = _npm_lock(tmp_path / "new", {"lodash": "4.17.20"})
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new"])
+    assert e.value.code == 1
+
 
 
 def test_rescan_of_legacy_absolute_identity_does_not_duplicate(tmp_path):
@@ -583,3 +601,35 @@ def test_cross_drive_path_falls_back_to_absolute(monkeypatch):
         raise ValueError("path is on mount 'C:', start on mount 'D:'")
     monkeypatch.setattr(ingest.os.path, "relpath", other_drive)
     assert ingest._key("examples/webshop") == os.path.realpath("examples/webshop")
+
+
+def test_batch_then_single_rescan_reuses_the_disambiguated_project(tmp_path):
+    for d in ("x", "y"):
+        shutil.copytree("examples/cli-tool", tmp_path / d / "same")
+    s = Store(":memory:")
+    ingest.scan_paths(s, [str(tmp_path / "x" / "same"), str(tmp_path / "y" / "same")])
+    before = sorted(r["n"] for r in s.run("MATCH (p:Project) RETURN p.name AS n"))
+    ingest.scan_paths(s, [str(tmp_path / "x" / "same")])
+    assert sorted(r["n"] for r in s.run("MATCH (p:Project) RETURN p.name AS n")) == before and len(before) == 2
+
+
+def test_windows_style_keys_match_the_bundled_store(tmp_path, monkeypatch):
+    assert ingest._norm("examples\\webshop") == "examples/webshop"
+    monkeypatch.setattr(ingest.os.path, "relpath", lambda p, r: "examples\\webshop")  # what Windows computes
+    assert ingest._key("examples/webshop") == "examples/webshop"
+    monkeypatch.undo()
+    db = str(tmp_path / "w.rl")
+    shutil.copy("data/blast.rl", db)
+    s = Store(db)
+    s.run("MATCH (p:Project {name: 'webshop'}) SET p.dirs = ['examples\\webshop']", write=True)
+    ingest.scan_paths(s, ["examples/webshop"])
+    assert len(s.run("MATCH (p:Project) RETURN p")) == 5
+
+
+def test_read_only_mcp_server_has_no_scan_tool():
+    import asyncio
+    from relate_blast.mcp_server import make_server
+    names = lambda srv: {t.name for t in asyncio.run(srv.list_tools())}
+    assert "scan_lockfile" in names(make_server("data/blast.rl"))
+    ro = names(make_server("data/blast.rl", read_only=True))
+    assert "scan_lockfile" not in ro and len(ro) == 7
