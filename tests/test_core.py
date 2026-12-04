@@ -243,7 +243,7 @@ def test_viewer_is_offline_and_embeds_data(tiny):
 def test_cypher_catalogue_runs_in_relate(tiny):
     from relate_blast import analysis
 
-    assert len(analysis.QUERIES) == 5
+    assert len(analysis.QUERIES) == 6
     assert all("MATCH" in q for q in analysis.QUERIES.values())
     assert tiny.run(analysis.SHARED_CYPHER)[0]["package"] == "npm:c@1.1.0"
 
@@ -632,7 +632,7 @@ def test_read_only_mcp_server_has_no_scan_tool():
     names = lambda srv: {t.name for t in asyncio.run(srv.list_tools())}
     assert "scan_lockfile" in names(make_server("data/blast.rl"))
     ro = names(make_server("data/blast.rl", read_only=True))
-    assert "scan_lockfile" not in ro and len(ro) == 7
+    assert "scan_lockfile" not in ro and len(ro) == 9 and {"incident_drill", "check_lockfile_change"} <= ro
 
 
 def test_hash_pinned_requirements_are_parsed_and_gate_the_diff(tmp_path):
@@ -867,3 +867,47 @@ def test_skipped_scan_writes_nothing_and_a_failed_scan_rolls_back(monkeypatch):
 def test_fix_plan_counts_distinct_chains(demo_store):
     plan = analysis.fix_plan(demo_store)
     assert plan["paths"] == 351 and plan["chains"] == 126
+
+
+def test_drill_lists_every_project_that_reaches_a_package(demo_store):
+    from relate_blast import reach
+    d = reach.drill(demo_store, "npm:braces")  # nobody depends on it directly; the three JavaScript projects reach it two levels down
+    assert (d["total_projects"], d["of"]) == (3, 5)
+    assert [(p["project"], p["hops"]) for p in d["projects"]] == [("admin-portal", 2), ("legacy-build", 2), ("webshop", 2)]
+    assert d["projects"][1]["chain"] == ["npm:webpack-dev-server@3.11.0", "npm:chokidar@2.1.8", "npm:braces@2.3.2"]
+    assert [p["project"] for p in reach.drill(demo_store, "npm:braces@2.3.2")["projects"]] == ["legacy-build"]
+    assert reach.drill(demo_store, "PyPI:braces")["found"] is False
+    assert reach.drill(demo_store, "npm:nothere")["total_projects"] == 0
+    assert [p["project"] for p in reach.drill(demo_store, "PyPI:requests")["projects"]] == ["ml-api"]
+
+
+def test_spof_ranks_shared_and_near_packages_first(demo_store):
+    from relate_blast import reach
+    rows = reach.spof(demo_store, 3)
+    assert [r["package"] for r in rows] == ["npm:lodash", "npm:express", "npm:jsonwebtoken"]
+    assert rows[0]["count"] == 3 and rows[0]["nearest"] == 0 and rows[0]["score"] == 3.0
+    assert all(rows[i]["score"] >= rows[i + 1]["score"] for i in range(len(rows) - 1))
+
+
+def test_lockfile_gate_and_bump_verdicts():
+    from relate_blast import gate
+    s = Store("data/blast.rl")
+    bad = gate.lockfile_verdict(s, "webshop", "examples/candidates/webshop-next/package-lock.json")
+    assert bad["verdict"] == "fail" and bad["introduced"] == 36 and "Fail:" in bad["reason"] and "axios" in bad["reason"]
+    same = gate.lockfile_verdict(s, "webshop", "examples/webshop/package-lock.json")
+    assert same["verdict"] == "pass" and same["introduced"] == 0
+    assert gate.lockfile_verdict(s, "nope", "examples/webshop/package-lock.json")["verdict"] == "inconclusive"
+    assert gate.bump_verdict(s, "webshop", "npm:lodash@4.17.21")["verdict"] == "fail"
+    assert gate.bump_verdict(s, "webshop", "npm:lodash@4.18.0")["verdict"] == "pass"
+    assert gate.bump_verdict(s, "webshop", "nothere@1.0")["verdict"] == "inconclusive"
+    assert str(os.path.realpath("examples")) not in json.dumps(bad)  # no absolute paths in the answer
+
+
+def test_read_only_mcp_serves_the_drill_and_the_gate():
+    import asyncio
+    from relate_blast.mcp_server import make_server
+    srv = make_server("data/blast.rl", read_only=True)
+    drill = asyncio.run(srv.call_tool("incident_drill", {"package": "npm:braces"}))
+    assert "admin-portal" in json.dumps(drill, default=str)
+    gate_out = asyncio.run(srv.call_tool("check_lockfile_change", {"project": "webshop", "bump": "npm:lodash@4.17.21"}))
+    assert "Fail" in json.dumps(gate_out, default=str)
