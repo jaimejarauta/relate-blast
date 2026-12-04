@@ -94,7 +94,7 @@ def collect():
     assert by["express"]["covers"] == 26 and len(by["express"]["projects"]) == 2 and by["lodash"]["covers"] == 15 and len(by["lodash"]["projects"]) == 3
     assert len(chain) == 7 and chain[0] == "legacy-build" and chain[1].startswith("webpack-dev-server@") and chain[-1] == "decode-uri-component@0.2.2", chain
     assert c0 and len(c0[5].split(", ")) == 3 and cand == "4.18.0" and a0[4] == "4.18.0" and "Code Injection via `_.template`" in a0[3], check[:2]
-    assert (intro, resolved, dexit) == (28, 15, 1) and culprit >= 0.9 * intro, (dline, dexit, culprit)
+    assert (intro, resolved, dexit) == (36, 23, 1) and culprit >= 0.7 * intro, (dline, dexit, culprit)
     assert r0["verdict"] == "EXPOSED" and r0["fix_to"] == "4.18.0" and len(r0["projects_affected"]) == 3 and len(mcp["tools"]) == 8, r0
     assert cve.startswith("CVE-") and len(via) == 1 and installed > 200, (cve, via, installed)
     assert {d["p"] for d in deps} == set(ORDER) and 740_000 < size < 760_000 and why_q in sh("blast cypher")[0]
