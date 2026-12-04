@@ -27,6 +27,7 @@ class Lock:
     packages: dict[str, tuple[str, str]] = field(default_factory=dict)  # id -> (name, version)
     edges: set[tuple[str, str]] = field(default_factory=set)
     direct: dict[str, bool] = field(default_factory=dict)  # id -> is_dev
+    skipped: list[str] = field(default_factory=list)  # requirement lines that carry no exact pin (the diff gate cannot vouch for them)
     auto_name: bool = False  # project name derived from the directory (may collide: ingest disambiguates)
 
 
@@ -234,10 +235,21 @@ def parse_cargo(path: str, project: str) -> Lock:
     return lock
 
 
-def parse_requirements(path: str, project: str) -> Lock:
-    lock = Lock(project, "PyPI", path)
-    # pip-compile --generate-hashes puts each pin on a backslash-continued line followed by --hash options.
-    # Like pip, a full-line comment ends a logical line even if it ends in a backslash.
+_PIN = re.compile(r"^([A-Za-z0-9_.\-]+)\s*(?:\[[^\]]*\])?\s*==\s*([0-9][A-Za-z0-9_.+!\-]*)\s*(?:;.*)?$")
+_INCLUDE = re.compile(r"^(?:-r|--requirement)(?:=|\s*)(\S.*)$")
+
+
+def _requirement_lines(path: str, seen: set[str]):
+    """Logical lines of a requirements file, following ``-r`` includes (relative to the including file).
+
+    pip-compile --generate-hashes puts each pin on a backslash-continued line followed by --hash options;
+    like pip, a full-line comment ends a logical line even if it ends in a backslash.
+    A ``-c`` constraints file only limits versions, so it is not followed.
+    """
+    real = os.path.realpath(path)
+    if real in seen:
+        return  # include cycle
+    seen.add(real)
     logical, buf = [], ""
     for raw in open(path).read().splitlines():
         if raw.endswith("\\") and not raw.lstrip().startswith("#"):
@@ -248,9 +260,21 @@ def parse_requirements(path: str, project: str) -> Lock:
     logical.append(buf)
     for line in logical:
         line = re.sub(r"\s--hash(?:=|\s+)\S+", "", line.split("#", 1)[0]).strip()
-        m = re.match(r"^([A-Za-z0-9_.\-]+)(?:\[[^\]]*\])?\s*==\s*([0-9][A-Za-z0-9_.+!\-]*)\s*(?:;.*)?$", line)
+        m = _INCLUDE.match(line)
+        if m:
+            yield from _requirement_lines(os.path.join(os.path.dirname(path), m.group(1).strip()), seen)
+        elif line:
+            yield line
+
+
+def parse_requirements(path: str, project: str) -> Lock:
+    lock = Lock(project, "PyPI", path)
+    for line in _requirement_lines(path, set()):
+        m = _PIN.match(line)
         if m:
             lock.direct[_add(lock, m.group(1), m.group(2))] = False
+        elif not line.startswith("-") or line.startswith(("-e", "--editable")):
+            lock.skipped.append(line)  # unpinned, ranged, URL or editable: not a version Blast can match
     return lock
 
 
