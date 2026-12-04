@@ -2,7 +2,7 @@
 
 Blast loads the lockfiles of all your projects into one [Relate](https://relatedb.ai) graph (Neo4j's embedded graph database), joins them with public OSV advisories, and answers three questions per vulnerable package: through which chain are we exposed, which few upgrades cover the most exposure across projects, and does a proposed lockfile change make things worse. It ships as a CLI, a self-contained HTML viewer and an MCP server (read-only Cypher plus a scan tool) so a coding agent can ask before it edits a lockfile.
 
-Demo video (88 s): https://youtu.be/bHxlvTSl5RU
+Demo video (88 s): https://youtu.be/efcIhFDaz5E
 
 ![Blast radius view: vulnerable package in the centre, dependent chains fanning out to the project](docs/shots/02-upgrade-path.png)
 
