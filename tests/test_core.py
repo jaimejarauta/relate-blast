@@ -525,3 +525,61 @@ def test_mcp_list_projects_has_no_absolute_paths(tmp_path):
     ingest.scan_paths(Store(db), [str(tmp_path / "outside"), "examples/ml-api"])
     out = json.dumps(asyncio.run(make_server(db).call_tool("list_projects", {})), default=str)
     assert str(tmp_path) not in out and "Cargo.lock" in out and "examples/ml-api/uv.lock" in out
+
+
+def _npm_lock(d, deps: dict[str, str], nested: dict[str, tuple[str, str]] | None = None) -> str:
+    """Minimal npm v3 lockfile in directory ``d``: root ``deps``, plus ``nested`` {parent: (child, version)} copies."""
+    nested = nested or {}
+    pk = {"": {"dependencies": deps}}
+    for n, v in deps.items():
+        pk[f"node_modules/{n}"] = {"version": v}
+        if n in nested:
+            c, cv = nested[n]
+            pk[f"node_modules/{n}"]["dependencies"] = {c: cv}
+            pk[f"node_modules/{n}/node_modules/{c}"] = {"version": cv}
+    d.mkdir()
+    (d / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": pk}))
+    return str(d / "package-lock.json")
+
+
+def test_diff_counts_an_extra_affected_version_of_a_known_advisory(tmp_path, capsys):
+    """Keeping lodash 4.17.15 and adding 4.17.21 (same advisory) must trip --fail-on-new."""
+    from relate_blast import cli
+    db = str(tmp_path / "feed.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-test-lodash", "aliases": [], "ecosystem": "npm", "package": "lodash",
+                                         "severity": "HIGH", "summary": "bad", "ranges": [{"introduced": "0", "fixed": "4.18.0"}], "versions": []}])
+    old = _npm_lock(tmp_path / "old", {"lodash": "4.17.15"})
+    new = _npm_lock(tmp_path / "new", {"lodash": "4.17.15", "wrapper": "1.0.0"}, {"wrapper": ("lodash", "4.17.21")})
+    cli.main(["--db", db, "diff", old, old, "--fail-on-new"])  # identical lockfiles pass
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new"])
+    out = capsys.readouterr().out
+    assert e.value.code == 1 and "introduced: 1 " in out
+
+
+def test_diff_rows_pair_growth_and_shrink():
+    row = lambda v, adv="A": {"advisory": adv, "package": f"npm:lodash@{v}"}
+    new, gone, steady = analysis.diff_rows([row("1")], [row("1"), row("2")])
+    assert [r["package"] for r in new] == ["npm:lodash@2"] and gone == [] and steady == 0
+    new, gone, steady = analysis.diff_rows([row("1")], [row("2")])  # same count: a version swap is not growth
+    assert new == [] and gone == [] and steady == 1
+    new, gone, _ = analysis.diff_rows([row("1"), row("2")], [row("2")])
+    assert new == [] and [r["package"] for r in gone] == ["npm:lodash@1"]
+
+
+def test_rescan_of_legacy_absolute_identity_does_not_duplicate(tmp_path):
+    """Stores built before identities were relative hold absolute in-checkout paths for the bundled projects."""
+    s = Store(str(tmp_path / "old.rl"))
+    ingest.scan_paths(s, ["examples/webshop"])
+    abs_dir = os.path.realpath("examples/webshop")
+    s.run("MATCH (p:Project {name: 'webshop'}) SET p.dirs = [$d], p.lockfiles = [$f]",
+          {"d": abs_dir, "f": abs_dir + "/package-lock.json"}, write=True)
+    ingest.scan_paths(s, ["examples/webshop"])
+    assert [r["n"] for r in s.run("MATCH (p:Project) RETURN p.name AS n")] == ["webshop"]
+
+
+def test_cross_drive_path_falls_back_to_absolute(monkeypatch):
+    def other_drive(*a):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
+    monkeypatch.setattr(ingest.os.path, "relpath", other_drive)
+    assert ingest._key("examples/webshop") == os.path.realpath("examples/webshop")

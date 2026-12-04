@@ -14,12 +14,21 @@ BATCH = 400
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))  # the checkout, when run from one
 
 
+def _norm(p: str) -> str:
+    """An absolute path inside the checkout becomes relative to it; stored keys and other paths pass through."""
+    if not os.path.isabs(p):
+        return p
+    try:
+        rel = os.path.relpath(p, ROOT)
+    except ValueError:  # Windows: another drive has no relative path
+        return p
+    return p if rel == os.pardir or rel.startswith(os.pardir + os.sep) else rel
+
+
 def _key(path: str) -> str:
     """Identity of a lockfile or directory: relative to the checkout when inside it (the bundled
     examples), so a committed store means the same thing in every clone; absolute elsewhere."""
-    p = os.path.realpath(path)
-    rel = os.path.relpath(p, ROOT)
-    return p if rel == os.pardir or rel.startswith(os.pardir + os.sep) else rel
+    return _norm(os.path.realpath(path))
 
 
 def _chunks(rows: list, n: int = BATCH):
@@ -36,7 +45,7 @@ def _disambiguate(db, locks: list[Lock]) -> None:
     stored = {}
     for r in db.execute("MATCH (p:Project) RETURN p.name AS n, p.dirs AS d, p.lockfiles AS l"):
         # projects from before `dirs` existed: fall back to their lockfile directories
-        stored[r["n"]] = set(r["d"] or [os.path.dirname(f) for f in (r["l"] or [])]) or {"?"}
+        stored[r["n"]] = {_norm(d) for d in (r["d"] or [os.path.dirname(f) for f in (r["l"] or [])])} or {"?"}
     by_name: dict[str, set[str]] = {}
     for lk in locks:
         if lk.auto_name:
