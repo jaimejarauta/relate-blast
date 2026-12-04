@@ -651,15 +651,13 @@ def test_hash_pinned_requirements_are_parsed_and_gate_the_diff(tmp_path):
     assert e.value.code == 1
 
 
-def test_rescan_of_one_dir_does_not_replace_a_multi_dir_named_project():
+def test_rescan_of_one_dir_leaves_a_multi_dir_named_project_alone():
     s = Store(":memory:")
     ingest.scan_paths(s, ["examples/webshop", "examples/ml-api"], "platform")
-    full = s.counts()["Package"]
-    ingest.scan_paths(s, ["examples/webshop"])
-    names = sorted(r["n"] for r in s.run("MATCH (p:Project) RETURN p.name AS n"))
-    assert names == ["platform", "webshop"]
-    assert s.run("MATCH (p:Project {name: 'platform'})-[:DIRECT]->(k:Package {ecosystem: 'PyPI'}) RETURN count(k) AS c")[0]["c"] > 0
-    assert s.counts()["Package"] >= full
+    full = s.counts()
+    r = ingest.scan_paths(s, ["examples/webshop"])
+    assert r["projects"] == [] and "platform" in r["skipped"][0]
+    assert s.counts() == full
 
 
 def test_shared_collapses_npm_copy_suffix():
@@ -741,3 +739,67 @@ def test_shared_cypher_groups_by_package_version():
                                  "summary": "x", "ranges": [{"introduced": "0", "fixed": "1.2.0"}], "versions": []}])
     rows = s.run(analysis.SHARED_CYPHER)  # the query as printed, not the Python wrapper
     assert len(rows) == 1 and sorted(rows[0]["projects"]) == ["a", "b"]
+
+
+def test_rescan_keeps_exposure_and_shared_counts_for_a_multi_dir_project():
+    s = Store(":memory:")
+    advisories.load_file(s, "data/osv-snapshot.json")
+    ingest.scan_paths(s, ["examples/webshop", "examples/ml-api"], "webshop")
+    advisories.load_file(s, "data/osv-snapshot.json")
+    before = (len(analysis.summarize(analysis.exposure(s))), len(analysis.shared_exposure(s)))
+    ingest.scan_paths(s, ["examples/webshop"])
+    assert (len(analysis.summarize(analysis.exposure(s))), len(analysis.shared_exposure(s))) == before == (102, 0)
+    assert [r["n"] for r in s.run("MATCH (p:Project) RETURN p.name AS n")] == ["webshop"]
+
+
+def test_requirements_follow_includes_but_not_constraints(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "requirements.txt").write_text("-r sub/base.txt\n--requirement=more.txt\n-c constraints.txt\npkg [extra]==1.0\nunpinned>=2\n")
+    (tmp_path / "sub" / "base.txt").write_text("base==1.1\n-r ../requirements.txt\n")  # cycle back to the top file
+    (tmp_path / "more.txt").write_text("more==3.0\n")
+    (tmp_path / "constraints.txt").write_text("limited==9.9\n")
+    lk = parse_lockfile(str(tmp_path / "requirements.txt"), "r")
+    assert sorted(lk.packages) == ["PyPI:base@1.1", "PyPI:more@3.0", "PyPI:pkg@1.0"]
+    assert lk.skipped == ["unpinned>=2"]
+
+
+def test_diff_gate_refuses_a_candidate_with_unchecked_requirement_lines(tmp_path, capsys):
+    from relate_blast import cli
+    db = str(tmp_path / "feed.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-test-fixture", "aliases": [], "ecosystem": "PyPI", "package": "fixture", "severity": "HIGH",
+                                         "summary": "bad", "ranges": [{"introduced": "0", "fixed": "1.5"}], "versions": []}])
+    for d, body in (("old", "fixture==2.0\n"), ("new", "fixture==2.0\nfixture-url @ https://example.com/x.whl\n")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "requirements.txt").write_text(body)
+    args = ["--db", db, "diff", str(tmp_path / "old" / "requirements.txt"), str(tmp_path / "new" / "requirements.txt"), "--fail-on-new"]
+    with pytest.raises(SystemExit) as e:
+        cli.main(args)
+    assert e.value.code == 2 and "not checked" in capsys.readouterr().err
+
+
+def test_failed_feed_swap_rolls_back(tmp_path, monkeypatch):
+    db = str(tmp_path / "t.rl")
+    shutil.copy("data/blast.rl", db)
+    s = Store(db)
+    counts = lambda: (s.counts()["Advisory"], s.counts()["AFFECTS"])
+    assert counts() == (226, 177)
+    records = advisories.export_records(s)
+    real = advisories._write_edges
+
+    def boom(*a):
+        raise RuntimeError("injected failure after the delete and the inserts")
+    monkeypatch.setattr(advisories, "_write_edges", boom)
+    with pytest.raises(RuntimeError):
+        advisories.load_records(s, records)
+    assert counts() == (226, 177)
+    monkeypatch.setattr(advisories, "_write_edges", real)
+    assert advisories.load_records(s, records) == 177 and counts() == (226, 177)
+
+
+def test_run_cypher_total_is_the_real_row_count(tmp_path):
+    import asyncio
+    from relate_blast.mcp_server import make_server
+    shutil.copy("data/blast.rl", tmp_path / "t.rl")
+    out = asyncio.run(make_server(str(tmp_path / "t.rl")).call_tool("run_cypher", {"query": "MATCH (p:Package) RETURN p.id AS id"}))
+    body = json.dumps(out, default=str)
+    assert '\\"total\\": 765' in body or '"total": 765' in body
