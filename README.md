@@ -122,7 +122,7 @@ serialize-javascript@3.0.0     3 advisories  shared by admin-portal, webshop
 ...                                                (12 vulnerable versions shared across the workspace)
 
 $ blast fix --limit 4
-208 exposures over 351 dependency paths. Greedy plan (heuristic, this snapshot):
+208 exposures over 351 advisory-path matches (126 distinct chains). Greedy plan (heuristic, this snapshot):
 
  1. pillow@9.5.0 -> 13.0.0  [vulnerable package]  potentially covers 55 [55 own, 0 downstream (unverified)] (CRITICAL) in ml-api  | cumulative 55/208
  2. webpack-dev-server@3.11.0 -> 5.2.6  [vulnerable package]  potentially covers 46 [6 own, 40 downstream (unverified)] (CRITICAL) in legacy-build  | cumulative 101/208
@@ -148,7 +148,7 @@ The advisory data is an OSV snapshot taken on 2026-11-29, and the counts above a
 
 | Command | What it does |
 |---|---|
-| `blast scan PATH...` | Loads lockfiles into the graph. It replaces a project and removes packages nothing reaches. |
+| `blast scan PATH...` | Loads lockfiles into the graph. It replaces a project and removes packages nothing reaches. It refuses a `--name` that would drop part of a multi-directory project or claim a lockfile another project owns, and it skips a directory that belongs to a multi-directory project. `--python 3.12` evaluates `requirements.txt` markers for that Python. |
 | `blast advisories load/sync` | Loads the bundled snapshot, or refreshes from osv.dev. |
 | `blast exposure` | Lists which advisories reach which project in the loaded graph, and through which chain. |
 | `blast fix` | Prints the greedy upgrade plan. It reports `own`, `downstream` and `no fix available` separately. |
@@ -156,7 +156,7 @@ The advisory data is an OSV snapshot taken on 2026-11-29, and the counts above a
 | `blast cypher` | Prints the five main traversal and lookup queries. It does not list the advisory read behind `fix` or the writes in `ingest.py` and `advisories.py`. |
 | `blast why PKG[@VER]` | Prints one shortest chain per project and package version. Chains deeper than 64 edges are not followed. `blast exposure` shows one row per project, advisory and package. |
 | `blast check PKG[@VER]` | Shows the blast radius before a change: advisories, dependents, and a candidate version to move to. |
-| `blast diff OLD NEW` | Compares two lockfiles against the loaded advisories. `--fail-on-new` exits 1 when a new affected version appears. |
+| `blast diff OLD NEW` | Compares two lockfiles against the loaded advisories. `--fail-on-new` exits 1 when a new affected version appears, and 2 when the candidate has requirement lines Blast could not check. `--python 3.12` evaluates `requirements.txt` markers for that Python. |
 | `blast viz` | Writes a self-contained HTML graph, an all-chains view and the fix plan. |
 | `blast query CYPHER` | Runs raw Cypher. |
 
@@ -211,7 +211,7 @@ The tests cover the parsers on real lockfiles, version ranges, path and diamond 
 - **Fix plan.** The plan is a heuristic, not a minimal set. "Downstream" counts depend on a new release dropping the vulnerable dependency, which Blast does not verify. A newer advisory can reopen a recommended version later.
 - **Diff.** `blast diff` compares two lockfiles, not a single upgrade. The sample candidate changes several packages at once, so it is not the plan's single bump.
 - **Chains.** `blast why` returns one shortest chain per project and package, not every chain.
-- **Lockfile formats.** `uv.lock` environment markers are ignored, so Blast combines every locked branch and a package installed on one platform only still counts. Poetry edges link to every locked version of a dependency name, because constraints are not evaluated. Cargo identity ignores the registry or git source. npm workspaces are ignored, though peer dependencies are followed. `package-lock.json` version 1 is unsupported.
+- **Lockfile formats.** In `requirements.txt`, a pin whose marker is false is treated as not installed. Markers are evaluated for this machine, or for the Python you give with `--python`. `uv.lock` environment markers are ignored, so Blast combines every locked branch and a package installed on one platform only still counts. Poetry edges link to every locked version of a dependency name, because constraints are not evaluated. Cargo identity ignores the registry or git source. npm workspaces are ignored, though peer dependencies are followed. `package-lock.json` version 1 is unsupported.
 - **Versions.** Version comparison is a compact comparator, not a full semver or PEP 440 implementation. Pre-release edge cases may differ.
 - **Viewer.** The radial view offers 14 vulnerable packages, ranked by severity weighted by how many projects and chains reach them, so a critical package with narrow reach can be left out. It draws up to 40 chains for each. The subtitle says so, and the tables and the command line are complete.
 - **Writes.** Replacing the advisory feed is one transaction. A project scan is one write session per command, not one transaction.
