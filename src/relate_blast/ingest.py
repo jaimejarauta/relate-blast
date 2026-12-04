@@ -96,6 +96,7 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
         skipped = _disambiguate(db, locks)
         if not locks:  # everything was skipped: nothing to write, prune or relink
             return {"projects": [], "packages": 0, "edges": 0, "affects": 0, "skipped": skipped}
+        _keep_other_lockfiles(db, locks)
         with transaction(db):  # a failure part-way leaves the graph as it was
             n_aff = _write(db, locks)
     return {
@@ -105,6 +106,25 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
         "affects": n_aff,
         "skipped": skipped,
     }
+
+
+def _keep_other_lockfiles(db, locks: list[Lock]) -> None:
+    """A project is replaced as a whole, so a rescan of one of its lockfiles must read the others again.
+
+    Their stored paths are parsed from disk and added to the batch; if one is gone the rescan is refused
+    rather than silently dropping its packages.
+    """
+    have = {_key(lk.lockfile) for lk in locks}
+    for name in sorted({lk.project for lk in locks}):
+        for r in db.execute("MATCH (p:Project {name: $n}) RETURN p.lockfiles AS l", {"n": name}):
+            for stored in r["l"] or []:
+                if _norm(stored) in have:
+                    continue
+                path = stored if os.path.isabs(stored) else os.path.join(ROOT, stored)
+                if not os.path.isfile(path):
+                    raise ValueError(f"project {name} also holds {os.path.basename(stored)} in {os.path.dirname(stored) or '.'}, which is no longer on disk; rescan the whole project or scan it under another name")
+                locks.append(parse_lockfile(path, name))
+                have.add(_norm(stored))
 
 
 def _write(db, locks: list[Lock]) -> int:
@@ -170,8 +190,8 @@ def _prune(db) -> None:
         db.execute("UNWIND $ids AS i MATCH (p:Package {id: i}) DETACH DELETE p", {"ids": ch})
 
 
-def scan_paths(store: Store, paths: list[str], project: str | None = None, python: str | None = None) -> dict:
+def scan_paths(store: Store, paths: list[str], project: str | None = None, python: str | None = None, platform: str | None = None) -> dict:
     files = [f for p in paths for f in find_lockfiles(p)]
     if not files:
         raise FileNotFoundError("no supported lockfile found in: " + ", ".join(paths))
-    return ingest(store, [parse_lockfile(f, project, python) for f in files])
+    return ingest(store, [parse_lockfile(f, project, python, platform) for f in files])

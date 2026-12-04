@@ -11,13 +11,13 @@ from .store import Store
 from .versions import in_ranges
 
 
-def compare(recs: list[dict], old_path: str, new_path: str, python: str | None = None) -> tuple[Lock, Lock, list, list, int]:
+def compare(recs: list[dict], old_path: str, new_path: str, python: str | None = None, platform: str | None = None) -> tuple[Lock, Lock, list, list, int]:
     """Load both lockfiles into a throw-away in-memory graph under the given advisories.
 
     Returns (old lock, new lock, introduced rows, resolved rows, unchanged count).
     """
     mem = Store(":memory:")
-    old, new = parse_lockfile(old_path, "before", python), parse_lockfile(new_path, "after", python)
+    old, new = parse_lockfile(old_path, "before", python, platform), parse_lockfile(new_path, "after", python, platform)
     ingest.ingest(mem, [old, new])
     advisories.load_records(mem, recs)
     rows = analysis.summarize(analysis.exposure(mem))

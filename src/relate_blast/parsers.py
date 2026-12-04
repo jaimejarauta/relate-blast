@@ -269,19 +269,46 @@ def _requirement_lines(path: str, seen: set[str]):
             yield line
 
 
-def _marker_active(marker: str, python: str | None) -> bool:
-    """Evaluate a PEP 508 marker for this machine, or for Python ``python`` ("3.10") when given."""
-    env = {"python_version": python, "python_full_version": python + ".0"} if python else None
-    return Marker(marker).evaluate(env)
+_PLATFORMS = {
+    "linux": {"sys_platform": "linux", "platform_system": "Linux", "os_name": "posix"},
+    "darwin": {"sys_platform": "darwin", "platform_system": "Darwin", "os_name": "posix"},
+    "win32": {"sys_platform": "win32", "platform_system": "Windows", "os_name": "nt"},
+}
+_MINORS = [f"3.{m}" for m in range(8, 15)]  # Python versions tried when the target is not given
 
 
-def parse_requirements(path: str, project: str, python: str | None = None) -> Lock:
+def _marker_active(marker: str, python: str | None, platform: str | None) -> bool:
+    """Could this PEP 508 marker be true on the target? Whatever the target leaves open is tried in every way.
+
+    ``python`` is "3.12" or "3.12.4"; without a patch number every patch is tried. ``platform`` is linux, darwin or
+    win32. With neither given the pin counts if any listed Python or platform makes the marker true, so a
+    CI gate fails closed.
+    """
+    m = Marker(marker)
+    full = "python_full_version" in marker or "implementation_version" in marker
+    pythons = [python] if python else _MINORS if "python_version" in marker or full else [None]
+    plats = [platform] if platform else list(_PLATFORMS) if re.search(r"sys_platform|platform_system|os_name", marker) else [None]
+    for py in pythons:
+        for pf in plats:
+            patches = ([py] if py and py.count(".") == 2 else [f"{py}.{p}" for p in range(31)]) if py and full else [None]
+            for patch in patches:
+                env = dict(_PLATFORMS[pf]) if pf else {}
+                if py:
+                    env["python_version"] = ".".join(py.split(".")[:2])
+                    if patch:
+                        env["python_full_version"] = patch
+                if m.evaluate(env or None):
+                    return True
+    return False
+
+
+def parse_requirements(path: str, project: str, python: str | None = None, platform: str | None = None) -> Lock:
     lock = Lock(project, "PyPI", path)
     for line in _requirement_lines(path, set()):
         m = _PIN.match(line)
         if m:
             try:
-                active = _marker_active(m.group(3), python) if m.group(3) else True
+                active = _marker_active(m.group(3), python, platform) if m.group(3) else True
             except InvalidMarker:
                 lock.skipped.append(line)
                 continue
@@ -313,13 +340,15 @@ def find_lockfiles(path: str) -> list[str]:
     return found
 
 
-def parse_lockfile(path: str, project: str | None = None, python: str | None = None) -> Lock:
+def parse_lockfile(path: str, project: str | None = None, python: str | None = None, platform: str | None = None) -> Lock:
     base = os.path.basename(path)
     if base not in PARSERS:
         raise ValueError(f"unsupported lockfile {base!r}; supported: {', '.join(PARSERS)}")
     proj = project or os.path.basename(os.path.dirname(os.path.abspath(path))) or "project"
-    if python is not None and not re.fullmatch(r"\d+\.\d+", python):
-        raise ValueError(f"--python expects a version like 3.12, got {python!r}")
-    lock = PARSERS[base](path, proj, python) if base == "requirements.txt" else PARSERS[base](path, proj)
+    if python is not None and not re.fullmatch(r"\d+\.\d+(\.\d+)?", python):
+        raise ValueError(f"--python expects a version like 3.12 or 3.12.4, got {python!r}")
+    if platform is not None and platform not in _PLATFORMS:
+        raise ValueError(f"--platform expects one of {', '.join(_PLATFORMS)}, got {platform!r}")
+    lock = PARSERS[base](path, proj, python, platform) if base == "requirements.txt" else PARSERS[base](path, proj)
     lock.auto_name = project is None
     return lock

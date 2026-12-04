@@ -40,7 +40,7 @@ def short(pid: str) -> str:
 
 
 def cmd_scan(a, store):
-    r = ingest.scan_paths(store, a.paths, a.name, a.python)
+    r = ingest.scan_paths(store, a.paths, a.name, a.python, a.platform)
     for msg in r["skipped"]:
         print(f"skipped: {clean(msg)}", file=sys.stderr)
     if r["projects"]:
@@ -160,7 +160,7 @@ def cmd_diff(a, store):
     if not recs:
         print("error: advisory feed is empty (run `blast advisories load` or `blast advisories sync` first); refusing to report a clean diff", file=sys.stderr)
         sys.exit(2)
-    old, new_lock, new, gone, steady = gate.compare(recs, a.old, a.new, a.python)
+    old, new_lock, new, gone, steady = gate.compare(recs, a.old, a.new, a.python, a.platform)
     print(f"{a.old} -> {a.new}")
     print(f"  introduced: {len(new)}   resolved: {len(gone)}   unchanged: {steady}")
     if len(new) > 20:
@@ -248,7 +248,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("scan", cmd_scan, "ingest lockfiles (file or directory, recursive)")
     sp.add_argument("paths", nargs="+")
     sp.add_argument("--name", help="project name (default: directory name)")
-    sp.add_argument("--python", help="evaluate requirements.txt markers for this Python (like 3.12) instead of this machine")
+    sp.add_argument("--python", help="target Python for requirements.txt markers, like 3.12 or 3.12.4 (left out: every version counts as possible)")
+    sp.add_argument("--platform", choices=["linux", "darwin", "win32"], help="target OS for requirements.txt markers (left out: every OS counts as possible)")
     sp = add("advisories", cmd_advisories, "load the bundled snapshot or sync from osv.dev")
     sp.add_argument("action", choices=["load", "sync"])
     sp.add_argument("--file")
@@ -273,7 +274,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("diff", cmd_diff, "exposure introduced/resolved between two lockfiles")
     sp.add_argument("old")
     sp.add_argument("new")
-    sp.add_argument("--python", help="evaluate requirements.txt markers for this Python (like 3.12) instead of this machine")
+    sp.add_argument("--python", help="target Python for requirements.txt markers, like 3.12 or 3.12.4 (left out: every version counts as possible)")
+    sp.add_argument("--platform", choices=["linux", "darwin", "win32"], help="target OS for requirements.txt markers (left out: every OS counts as possible)")
     sp.add_argument("--fail-on-new", action="store_true", help="exit 1 if the change introduces exposure (CI gate)")
     sp = add("drill", cmd_drill, "incident drill: treat a package as compromised and list every project that reaches it")
     sp.add_argument("package", help="[ecosystem:]name[@version], like npm:braces or npm:lodash@4.17.15")
