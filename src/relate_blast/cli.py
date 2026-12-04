@@ -205,7 +205,7 @@ def cmd_demo(a, store):
 def cmd_mcp(a, store):
     from .mcp_server import serve
 
-    serve(a.db)
+    serve(a.db, a.read_only)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -256,7 +256,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--limit", type=int, default=50)
     add("stats", cmd_stats, "node and relationship counts")
     add("demo", cmd_demo, "rebuild the demo store from bundled examples (offline)")
-    add("mcp", cmd_mcp, "serve the MCP server on stdio")
+    sp = add("mcp", cmd_mcp, "serve the MCP server on stdio")
+    sp.add_argument("--read-only", action="store_true", help="leave out scan_lockfile, so the store cannot be changed (use this on the bundled demo store)")
     return p
 
 

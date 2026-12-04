@@ -28,7 +28,8 @@ def _plain(v):
     return v
 
 
-def make_server(db_path: str = DEFAULT_DB) -> FastMCP:
+def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
+    """``read_only`` leaves out scan_lockfile, the one tool that changes the store."""
     store = Store(db_path)
     mcp = FastMCP("relate-blast")
 
@@ -83,10 +84,11 @@ def make_server(db_path: str = DEFAULT_DB) -> FastMCP:
         """Shortest dependency chain(s) explaining why `name` or `name@version` is in a project."""
         return _cap(analysis.why(store, package, project))
 
-    @mcp.tool()
-    def scan_lockfile(path: str, project: str | None = None) -> dict:
-        """Add or refresh a project from a lockfile or directory (package-lock.json, uv.lock, poetry.lock, Cargo.lock, requirements.txt)."""
-        return ingest.scan_paths(store, [path], project)
+    if not read_only:
+        @mcp.tool()
+        def scan_lockfile(path: str, project: str | None = None) -> dict:
+            """Add or refresh a project from a lockfile or directory (package-lock.json, uv.lock, poetry.lock, Cargo.lock, requirements.txt)."""
+            return ingest.scan_paths(store, [path], project)
 
     @mcp.tool()
     def run_cypher(query: str, limit: int = 25) -> dict:
@@ -105,5 +107,5 @@ def make_server(db_path: str = DEFAULT_DB) -> FastMCP:
     return mcp
 
 
-def serve(db_path: str = DEFAULT_DB) -> None:
-    make_server(db_path).run()
+def serve(db_path: str = DEFAULT_DB, read_only: bool = False) -> None:
+    make_server(db_path, read_only).run()
