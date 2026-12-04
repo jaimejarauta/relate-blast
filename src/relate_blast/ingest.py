@@ -11,6 +11,15 @@ from .parsers import Lock, find_lockfiles, parse_lockfile
 from .store import Store
 
 BATCH = 400
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))  # the checkout, when run from one
+
+
+def _key(path: str) -> str:
+    """Identity of a lockfile or directory: relative to the checkout when inside it (the bundled
+    examples), so a committed store means the same thing in every clone; absolute elsewhere."""
+    p = os.path.realpath(path)
+    rel = os.path.relpath(p, ROOT)
+    return p if rel == os.pardir or rel.startswith(os.pardir + os.sep) else rel
 
 
 def _chunks(rows: list, n: int = BATCH):
@@ -23,11 +32,11 @@ def _disambiguate(db, locks: list[Lock]) -> None:
 
     A colliding name gets a short hash of its directory appended; explicit --name is never changed.
     """
-    dirs_of = lambda lk: os.path.dirname(os.path.abspath(lk.lockfile))
+    dirs_of = lambda lk: os.path.dirname(_key(lk.lockfile))
     stored = {}
     for r in db.execute("MATCH (p:Project) RETURN p.name AS n, p.dirs AS d, p.lockfiles AS l"):
         # projects from before `dirs` existed: fall back to their lockfile directories
-        stored[r["n"]] = set(r["d"] or [os.path.dirname(os.path.abspath(f)) for f in (r["l"] or [])]) or {"?"}
+        stored[r["n"]] = set(r["d"] or [os.path.dirname(f) for f in (r["l"] or [])]) or {"?"}
     by_name: dict[str, set[str]] = {}
     for lk in locks:
         if lk.auto_name:
@@ -60,7 +69,7 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
         for lk in locks:
             db.execute(
                 "MATCH (p:Project {name: $n}) SET p.lockfiles = p.lockfiles + [$f], p.dirs = p.dirs + [$d]",
-                {"n": lk.project, "f": lk.lockfile, "d": os.path.dirname(os.path.abspath(lk.lockfile))},
+                {"n": lk.project, "f": _key(lk.lockfile), "d": os.path.dirname(_key(lk.lockfile))},
             )
             pk = [
                 {"id": i, "name": n, "version": v, "eco": lk.ecosystem} for i, (n, v) in lk.packages.items()

@@ -12,7 +12,7 @@ from . import __version__, advisories, analysis, ingest, viz
 from .parsers import parse_lockfile
 from .store import DEFAULT_DB, Store
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = ingest.ROOT
 SNAPSHOT = os.path.join(ROOT, "data", "osv-snapshot.json")
 EXAMPLES = os.path.join(ROOT, "examples")
 COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ

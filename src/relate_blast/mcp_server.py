@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from mcp.server.fastmcp import FastMCP
 
 from . import analysis, ingest
@@ -39,6 +41,8 @@ def make_server(db_path: str = DEFAULT_DB) -> FastMCP:
         )
         exp = analysis.summarize(analysis.exposure(store))
         for r in rows:
+            # scans outside the checkout are stored with absolute paths; agents only get the file name
+            r["lockfiles"] = [f if not os.path.isabs(f) else os.path.basename(f) for f in r["lockfiles"] or []]
             r["exposures"] = sum(1 for e in exp if e["project"] == r["project"])
         return {"projects": rows, "graph": store.counts()}
 

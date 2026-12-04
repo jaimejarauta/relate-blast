@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 
 import pytest
 
@@ -501,3 +503,25 @@ def test_severity_filter_keeps_upgrade_targets(demo_store):
     targets = {s["package"]: s["upgrade_to"] for s in wds["steps"]}
     assert targets["npm:webpack-dev-server@3.11.0"] == "5.2.6"
     assert analysis.fix_plan(demo_store, min_severity="HIGH")["exposed_items"] < analysis.fix_plan(demo_store)["exposed_items"]
+
+
+def test_bundled_projects_have_portable_identity(tmp_path):
+    """No absolute path in the committed store, and a rescan from any clone replaces, not duplicates."""
+    paths = [x for r in Store("data/blast.rl").run("MATCH (p:Project) RETURN p.lockfiles AS l, p.dirs AS d") for x in r["l"] + r["d"]]
+    assert paths and not any(os.path.isabs(x) for x in paths)
+    db = str(tmp_path / "copy.rl")
+    shutil.copy("data/blast.rl", db)
+    s = Store(db)
+    ingest.scan_paths(s, ["examples/webshop"])
+    names = sorted(r["n"] for r in s.run("MATCH (p:Project) RETURN p.name AS n"))
+    assert names == ["admin-portal", "cli-tool", "legacy-build", "ml-api", "webshop"]
+
+
+def test_mcp_list_projects_has_no_absolute_paths(tmp_path):
+    import asyncio
+    from relate_blast.mcp_server import make_server
+    shutil.copytree("examples/cli-tool", tmp_path / "outside")  # a scan outside the checkout is stored absolute
+    db = str(tmp_path / "t.rl")
+    ingest.scan_paths(Store(db), [str(tmp_path / "outside"), "examples/ml-api"])
+    out = json.dumps(asyncio.run(make_server(db).call_tool("list_projects", {})), default=str)
+    assert str(tmp_path) not in out and "Cargo.lock" in out and "examples/ml-api/uv.lock" in out
