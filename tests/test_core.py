@@ -911,3 +911,49 @@ def test_read_only_mcp_serves_the_drill_and_the_gate():
     assert "admin-portal" in json.dumps(drill, default=str)
     gate_out = asyncio.run(srv.call_tool("check_lockfile_change", {"project": "webshop", "bump": "npm:lodash@4.17.21"}))
     assert "Fail" in json.dumps(gate_out, default=str)
+
+
+def test_file_only_rescan_keeps_the_other_lockfiles_of_a_project(tmp_path):
+    mix = tmp_path / "mix"
+    mix.mkdir()
+    shutil.copy("examples/webshop/package-lock.json", mix / "package-lock.json")
+    shutil.copy("examples/ml-api/uv.lock", mix / "uv.lock")
+    s = Store(":memory:")
+    ingest.scan_paths(s, [str(mix)])
+    advisories.load_file(s, "data/osv-snapshot.json")
+    full = (s.counts()["Package"], len(analysis.exposure(s)))
+    ingest.scan_paths(s, [str(mix / "package-lock.json")])  # the normal MCP path: one file
+    assert (s.counts()["Package"], len(analysis.exposure(s))) == full
+    assert len(s.run("MATCH (p:Project) RETURN p")) == 1
+    (mix / "uv.lock").unlink()
+    with pytest.raises(ValueError, match="no longer on disk"):
+        ingest.scan_paths(s, [str(mix / "package-lock.json")])
+    assert (s.counts()["Package"], len(analysis.exposure(s))) == full
+
+
+def test_markers_that_depend_on_an_unknown_target_could_apply(tmp_path):
+    (tmp_path / "requirements.txt").write_text(
+        'full==1.0 ; python_full_version >= "3.12.1"\nlin==2.0 ; sys_platform == "linux"\nboth==3.0 ; sys_platform == "win32" and python_version < "3.10"\n')
+    path = str(tmp_path / "requirements.txt")
+    names = lambda *a: sorted(i.split(":")[1].split("@")[0] for i in parse_lockfile(path, "r", *a).packages)
+    assert names() == ["both", "full", "lin"]                 # nothing given: each could apply somewhere
+    assert names("3.12") == ["full", "lin"]                   # no patch number: 3.12.1 and later are possible
+    assert names("3.12.0") == ["lin"]                         # a full version is exact
+    assert names("3.12.4", "darwin") == ["full"]
+    assert names("3.9", "win32") == ["both"]
+    with pytest.raises(ValueError):
+        parse_lockfile(path, "r", None, "plan9")
+
+
+def test_gate_fails_closed_on_the_audits_pillow_pin(tmp_path):
+    from relate_blast import cli
+    db = _pillow_feed(tmp_path)
+    for d, line in (("old", "pillow==11.0\n"), ("new", 'pillow==9.5.0 ; python_full_version >= "3.12.1" and sys_platform == "linux"\n')):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "requirements.txt").write_text(line)
+    old, new = str(tmp_path / "old" / "requirements.txt"), str(tmp_path / "new" / "requirements.txt")
+    for extra in ([], ["--python", "3.12"], ["--python", "3.12", "--platform", "linux"]):
+        with pytest.raises(SystemExit) as e:
+            cli.main(["--db", db, "diff", old, new, "--fail-on-new", *extra])
+        assert e.value.code == 1
+    cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--python", "3.12.0", "--platform", "darwin"])  # a stated target that excludes it
