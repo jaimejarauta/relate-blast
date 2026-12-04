@@ -40,7 +40,7 @@ def short(pid: str) -> str:
 
 
 def cmd_scan(a, store):
-    r = ingest.scan_paths(store, a.paths, a.name)
+    r = ingest.scan_paths(store, a.paths, a.name, a.python)
     for msg in r["skipped"]:
         print(f"skipped: {clean(msg)}", file=sys.stderr)
     if r["projects"]:
@@ -87,7 +87,7 @@ def cmd_fix(a, store):
     if a.json:
         print(json.dumps(plan, indent=1))
         return
-    print(f"{plan['exposed_items']} exposures over {plan['paths']} dependency paths. Greedy plan (heuristic, this snapshot):\n")
+    print(f"{plan['exposed_items']} exposures over {plan['paths']} advisory-path matches ({plan['chains']} distinct chains). Greedy plan (heuristic, this snapshot):\n")
     done = 0
     for i, s in enumerate(plan["steps"][: a.limit], 1):
         done += s["own"] + s["downstream"]
@@ -161,7 +161,7 @@ def cmd_diff(a, store):
         print("error: advisory feed is empty (run `blast advisories load` or `blast advisories sync` first); refusing to report a clean diff", file=sys.stderr)
         sys.exit(2)
     mem = Store(":memory:")
-    old, new_lock = parse_lockfile(a.old, "before"), parse_lockfile(a.new, "after")
+    old, new_lock = parse_lockfile(a.old, "before", a.python), parse_lockfile(a.new, "after", a.python)
     ingest.ingest(mem, [old, new_lock])
     advisories.load_records(mem, recs)
     rows = analysis.summarize(analysis.exposure(mem))
@@ -231,6 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("scan", cmd_scan, "ingest lockfiles (file or directory, recursive)")
     sp.add_argument("paths", nargs="+")
     sp.add_argument("--name", help="project name (default: directory name)")
+    sp.add_argument("--python", help="evaluate requirements.txt markers for this Python (like 3.12) instead of this machine")
     sp = add("advisories", cmd_advisories, "load the bundled snapshot or sync from osv.dev")
     sp.add_argument("action", choices=["load", "sync"])
     sp.add_argument("--file")
@@ -255,6 +256,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("diff", cmd_diff, "exposure introduced/resolved between two lockfiles")
     sp.add_argument("old")
     sp.add_argument("new")
+    sp.add_argument("--python", help="evaluate requirements.txt markers for this Python (like 3.12) instead of this machine")
     sp.add_argument("--fail-on-new", action="store_true", help="exit 1 if the change introduces exposure (CI gate)")
     sp = add("viz", cmd_viz, "write a self-contained HTML graph of the exposure")
     sp.add_argument("-o", "--output", default="blast.html")

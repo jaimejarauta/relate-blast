@@ -199,7 +199,8 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
     no_fix_items = sum(1 for k in chains if not meta[k]["fixed"])
     return {
         "exposed_items": len(chains),
-        "paths": len(rows),
+        "paths": len(rows),  # advisory-path matches: one per advisory on each path
+        "chains": len({(r["project"], tuple(r["chain"])) for r in rows}),  # distinct project-and-package chains
         "steps": steps,
         "uncovered": len(remaining),
         "no_fix_items": no_fix_items,  # exposures with no released fix at all in this snapshot

@@ -306,7 +306,8 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
         "nadv": {k: len(v) for k, v in adv.items()},
         "nsev": {k: max(v.values(), key=sev_rank) for k, v in adv.items()},
     }
-    sub = (f"{len(rows)} exposure paths" + (f" in {project}" if project else " across all projects") +
+    chains = len({(r["project"], tuple(r["chain"])) for r in rows})
+    sub = (f"{len(rows)} advisory-path matches over {chains} chains" + (f" in {project}" if project else " across all projects") +
            f". Radial view: {min(MAX_FOCUS, len(adv))} of {len(adv)} vulnerable packages, up to {MAX_FOCUS_PATHS} chains each.")
     return (
         TEMPLATE.replace("__SUBTITLE__", html.escape(sub))
