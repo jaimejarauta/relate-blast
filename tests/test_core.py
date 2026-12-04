@@ -121,7 +121,7 @@ def test_query_tool_is_read_only(tmp_path):
     assert s.counts()["Package"] == 15
 
 
-def test_two_processes_share_one_store(tmp_path):
+def test_four_processes_share_one_store(tmp_path):
     """Several agents/CLIs append to the same .rl file: open-per-call + lock retry."""
     import subprocess, sys
     db = str(tmp_path / "shared.rl")
