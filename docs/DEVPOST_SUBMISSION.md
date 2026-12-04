@@ -8,7 +8,7 @@
 
 **Built with (tags):** relate, neo4j, cypher, python, mcp, osv, claude-code
 
-**Try it out links:** GitHub repo (public, topic `relate`): https://github.com/jaimejarauta/relate-blast . Demo video: https://youtu.be/hpwMtn3SuP0.
+**Try it out links:** GitHub repo (public, topic `relate`): https://github.com/jaimejarauta/relate-blast . Demo video: https://youtu.be/bHxlvTSl5RU.
 
 ## Project description (paste)
 
@@ -20,9 +20,9 @@ Blast parses real lockfiles (npm, uv, poetry, Cargo, pinned requirements) into a
 - **cross-project shared exposure (`shared`)**: two demo repos, `webshop` and `admin-portal`, both pin `express@4.17.1` and `lodash@4.17.15` (with `legacy-build` also on lodash). Each is one graph node reached from several projects, so two candidate upgrades (express 26, lodash 15) could address 41 exposures across three repos, conditional on the new express release dropping the vulnerable children. 12 vulnerable package versions are shared across the demo workspace;
 - **shortest dependency chain (`why`, `exposure`)**: `why` gives one shortest chain per project and package version; `exposure` lists one row per project, advisory and package, e.g. `legacy-build -> webpack-dev-server -> http-proxy-middleware -> micromatch -> snapdragon -> source-map-resolve -> decode-uri-component`, from variable-length Cypher paths walked backwards from the advisory;
 - **greedy upgrade plan (`fix`)**: a heuristic set cover (not a proven minimum) over those paths where a package only counts if it sits on every returned path to the vulnerable version. In this snapshot the plan's first four steps potentially cover 142 of 208 exposures (68 percent), e.g. `webpack-dev-server` to 5.2.6 covers 46 if the new release drops its old children. Exposures with no released fix are reported separately ("no fix available"), and a target version that another advisory reopens is skipped or flagged;
-- **candidate-lockfile diff (`diff`)**: load a candidate lockfile into a throw-away in-memory Relate graph and compare it with the current one before merging. Our demo candidate changes several packages at once (including axios, express and lodash at versions other than the plan's): it resolves 15 advisories and introduces 28 more in the loaded feed, which includes the candidate's versions. It sees only that feed, and it has a CI exit code (`--fail-on-new`);
+- **candidate-lockfile diff (`diff`)**: load a candidate lockfile into a throw-away in-memory Relate graph and compare it with the current one before merging. Our demo candidate changes several packages at once (including axios, express and lodash at versions other than the plan's): it resolves 23 advisory findings and introduces 36 more in the loaded feed (per advisory, package and version; 27 of the 36 are axios), which includes the candidate's versions. A swap to another affected version counts as introduced plus resolved, so the CI exit code (`--fail-on-new`) fails on any new affected version; it sees only the loaded feed;
 - **interactive blast-radius view (`viz`)**: a self-contained offline HTML page with the vulnerable package in the centre, dependent chains fanning out ring by ring to the projects, a severity colour scale and click-to-show upgrade path;
-- **MCP server**: eight tools so Claude Code, Codex or Gemini CLI check blast radius before editing dependencies, with read-only Cypher enforced by Relate's read-only open.
+- **MCP server**: eight tools (seven with `blast mcp --read-only`, which leaves out the one tool that scans lockfiles and is what we point judges at) so Claude Code, Codex or Gemini CLI check blast radius before editing dependencies, with read-only Cypher enforced by Relate's read-only open.
 `blast cypher` prints the five main traversal and lookup queries, and the README shows them.
 
 ### How we built it with Relate
@@ -43,15 +43,17 @@ npm workspaces, reachability-aware matching, SBOM (CycloneDX) import, a GitHub A
 ## Relate capabilities / third-party / AI tools statement (required)
 - Relate capabilities: embedded Python binding (`relate-db` 1.5.0, the version tested; `>=1.5.0,<2`), single-file store, Relate's Cypher engine (variable-length paths, UNWIND/MERGE, indexes), read-only open. Relate's own MCP server is not used; Blast ships its own domain-specific MCP server on top.
 - Third party: `mcp` Python SDK (MIT); npm/uv/cargo used only to generate the example lockfiles; Kokoro-82M (Apache-2.0, https://huggingface.co/hexgrad/Kokoro-82M) synthesizes the demo video's narration, locally, and is not part of the runtime.
-- Advisory data notice: advisories come from OSV.dev, snapshot 2026-11-29: 224 GitHub Advisory Database records (CC-BY-4.0, https://github.com/github/advisory-database), 1 PyPA record, PYSEC-2023-175 (CC-BY-4.0, https://github.com/pypa/advisory-database), 1 RustSec record, RUSTSEC-2020-0159 (CC0, https://github.com/rustsec/advisory-db). Blast flattens each record to one per affected package (id, aliases, severity, summary, version ranges), skips informational RustSec notices, and merges records that share an id or alias (a GHSA and its PYSEC or CVE twin) under one id, keeping the others as aliases. Details: `data/NOTICE.md`. The MIT licence covers Blast's own code only; the data keeps its upstream licences.
+- Advisory data notice: advisories come from OSV.dev, snapshot 2026-11-29: 224 GitHub Advisory Database records (CC-BY-4.0, https://github.com/github/advisory-database), 1 PyPA record, PYSEC-2023-175 (CC-BY-4.0, https://github.com/pypa/advisory-database), 1 RustSec record, RUSTSEC-2020-0159 (CC0, https://github.com/rustsec/advisory-db). Blast flattens each record to one per affected package (id, aliases, severity, summary, version ranges), skips informational RustSec notices, and merges records that share an id or alias (a GHSA and its PYSEC or CVE twin) under one id, keeping the others as aliases. Details and links to each licence: `data/NOTICE.md`. The MIT licence covers Blast's own code only; the data keeps its upstream licences.
 - AI tools: Claude Code (Claude) wrote most of the code and docs under the owner's direction; Gemini was consulted to compare ideas; Kokoro-82M (a text-to-speech model) voices the demo video. No LLM is used at runtime. No API keys are needed or committed.
 - Project started 2026-11-29 (inside the contest period). No pre-existing code reused.
 
 ## Try it (paste into the description)
 ```bash
 git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast
-python3 -m venv .venv && . .venv/bin/activate && pip install -e .   # tested: Python 3.12, relate-db 1.5.0, mcp 1.30.0
+uv sync --frozen && . .venv/bin/activate   # locked install (macOS/Linux); tested: Python 3.12, relate-db 1.5.0, mcp 1.30.0. Without uv: python3 -m venv .venv && . .venv/bin/activate && pip install -e .
+# run from the repo root
 blast shared                    # first command: vulnerable versions shared across the demo workspace
+blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # the three projects that reach the one lodash node
 blast fix --limit 4             # upgrade plan
 blast --db demo-rebuild.rl demo # rebuild the graph from the bundled lockfiles into a fresh file
 ```
