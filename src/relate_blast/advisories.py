@@ -6,7 +6,7 @@ import json
 import re
 import urllib.request
 
-from .store import Store
+from .store import Store, transaction
 from .versions import in_ranges
 
 SEV_RANK = {"CRITICAL": 4, "HIGH": 3, "MODERATE": 2, "MEDIUM": 2, "LOW": 1, "UNKNOWN": 0}
@@ -118,15 +118,16 @@ def load_records(store: Store, records: list[dict]) -> int:
     with store.session(write=True) as db:
         # every version comparison runs here, before the first write: a record that cannot be compared raises with the old feed intact
         edges = _edges(rows, list(db.execute(_PKGS)))
-        db.execute("MATCH (a:Advisory) DETACH DELETE a")
-        for i in range(0, len(rows), 200):
-            db.execute(
-                "UNWIND $rows AS r MERGE (a:Advisory {key: r.key}) "
-                "SET a.id = r.id, a.severity = r.severity, a.summary = r.summary, a.aliases = r.aliases, "
-                "a.ecosystem = r.eco, a.package = r.pkg, a.ranges = r.ranges, a.versions = r.versions",
-                {"rows": rows[i : i + 200]},
-            )
-        return _write_edges(db, edges)
+        with transaction(db):  # the swap is one transaction: a failed write rolls back to the old feed
+            db.execute("MATCH (a:Advisory) DETACH DELETE a")
+            for i in range(0, len(rows), 200):
+                db.execute(
+                    "UNWIND $rows AS r MERGE (a:Advisory {key: r.key}) "
+                    "SET a.id = r.id, a.severity = r.severity, a.summary = r.summary, a.aliases = r.aliases, "
+                    "a.ecosystem = r.eco, a.package = r.pkg, a.ranges = r.ranges, a.versions = r.versions",
+                    {"rows": rows[i : i + 200]},
+                )
+            return _write_edges(db, edges)
 
 
 def link(store: Store) -> int:

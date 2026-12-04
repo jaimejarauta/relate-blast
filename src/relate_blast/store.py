@@ -25,6 +25,20 @@ SCHEMA = [
 ]
 
 
+@contextmanager
+def transaction(db):
+    """All statements inside commit together or not at all (Relate connections autocommit by default)."""
+    db.autocommit = False
+    try:
+        yield db
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    finally:
+        db.autocommit = True
+
+
 class Store:
     def __init__(self, path: str = DEFAULT_DB):
         self.path = path
