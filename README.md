@@ -1,6 +1,6 @@
 # Blast
 
-Blast shows which of your projects a vulnerable dependency reaches, and what to upgrade first. It loads the lockfiles of all your projects into one [Relate](https://relatedb.ai) graph (Neo4j's embedded graph database) and joins them with public advisories from OSV. It ships as a command line tool, an offline HTML viewer and an MCP server, so a coding agent can ask before it edits a lockfile.
+Blast loads every lockfile you own into one local graph, so you can see which projects a bad package reaches before you change anything. The graph is a single [Relate](https://relatedb.ai) file (Neo4j's embedded graph database), and Blast joins it with public advisories from OSV. It ships as a command line tool, an offline HTML viewer and an MCP server, so a coding agent can ask before it edits a lockfile.
 
 Demo video (88 s): https://youtu.be/efcIhFDaz5E
 
@@ -16,25 +16,32 @@ The repository already contains a built Relate store, `data/blast.rl`. It holds 
 git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast   # run everything below from this directory
 uv sync --frozen && . .venv/bin/activate    # locked install; the activation line is for macOS/Linux
 # without uv: python3 -m venv .venv && . .venv/bin/activate && pip install -e .
-blast shared                           # 1. 12 vulnerable versions are shared by two or more projects
-blast fix --limit 4                    # 2. upgrade plan; steps 3 and 4 (express, lodash) each help several projects
-blast why decode-uri-component         # 3. the chain, five dependencies deep, that a scanner shows as one line
-blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # 4. compare a candidate lockfile
-blast viz -o blast.html && open blast.html     # 5. the interactive graph (xdg-open on Linux)
+blast drill npm:braces                 # 1. what if braces were compromised? the three JavaScript projects reach it, none directly
+blast spof --limit 5                   # 2. the packages that the most projects depend on, nearest first
+blast shared                           # 3. 12 vulnerable versions are shared by two or more projects
+blast fix --limit 4                    # 4. upgrade plan; steps 3 and 4 (express, lodash) each help several projects
+blast why decode-uri-component         # 5. the chain, five dependencies deep, that a scanner shows as one line
+blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # 6. compare a candidate lockfile
+blast viz -o blast.html && open blast.html     # 7. the interactive graph (xdg-open on Linux)
 blast cypher                           # the main queries Blast runs
-blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # 6. the three projects that reach one lodash node
+blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # 8. the three projects that reach one lodash node
 ```
 
 In the viewer, pick a vulnerable package from the chips at the top, then click a project to see its chain and the upgrade path. `docs/blast-demo.html` is a prebuilt copy that you can open directly.
 
 To rebuild the store from the bundled lockfiles and advisories, write to a fresh file: `blast --db demo-rebuild.rl demo`. The graph and the results come out the same. The file itself differs because it records scan times.
 
-## How it differs from a scanner
+## How it differs
 
-`npm audit`, `pip-audit` and Dependabot find vulnerable versions in one project at a time. Blast does not find more of them. It reads public advisory data that overlaps with theirs. What it adds is one store for every project's dependency graph, so questions that span projects become graph queries. Scanners already cover part of this: `npm audit` prints dependency paths and suggests fixes for a single project.
+Scanners such as `npm audit`, `pip-audit` and Dependabot work on one project at a time. Servers such as GUAC and Dependency-Track look across projects, but they need SBOMs and a running service. Blast needs neither. It reads the lockfiles you already have into one local file, and it can answer "what if this package were compromised tomorrow?" before any advisory exists (`blast drill`).
+
+Blast does not find more flaws than those tools. It reads public advisory data that overlaps with theirs, and it matches advisories by package version only.
+
+What Blast adds is one store for every project's dependency graph, so questions that span projects become graph queries. Scanners already cover part of this: `npm audit` prints dependency paths and suggests fixes for a single project.
 
 | Question | A scanner | Blast |
 |---|---|---|
+| What if this package were compromised? | Nothing until an advisory exists. | Every project that reaches it, with the shortest chain, before any advisory (`blast drill`). |
 | Why am I exposed? | A report per project. | The shortest chain per project and package version, such as `legacy-build -> webpack-dev-server -> http-proxy-middleware -> micromatch -> snapdragon -> source-map-resolve -> decode-uri-component` (`blast why`). |
 | Which upgrades matter most? | A fix or pull request per project and advisory. | A greedy plan that ranks upgrades by the exposures they could clear. `webpack-dev-server` 5.2.6 could clear 46, if its new release drops the old dependencies (`blast fix`). |
 | Is a vulnerable package shared? | Each project is reported on its own. | `lodash@4.17.15` is one node reached by `legacy-build`, `webshop` and `admin-portal`. `express@4.17.1` is reached by two of them. One upgrade decision covers several repositories (`blast shared`). |
@@ -46,7 +53,7 @@ For the demo candidate, the diff removes 23 findings and adds 36. A finding is o
 
 ### The main Cypher Blast runs
 
-`blast cypher` prints the five main traversal and lookup queries. Exposure, the fix plan and the viewer walk backwards from each advisory, so the search starts at a few nodes rather than the whole graph. Each dependency edge carries its project, so one project's `node_modules` tree cannot leak into another.
+`blast cypher` prints the six main traversal and lookup queries. Exposure, the fix plan and the viewer walk backwards from each advisory, so the search starts at a few nodes rather than the whole graph. Each dependency edge carries its project, so one project's `node_modules` tree cannot leak into another.
 
 ```cypher
 MATCH path = (a:Advisory)-[x:AFFECTS]->(v:Package)<-[:DEPENDS_ON*0..64]-(d:Package)<-[dr:DIRECT]-(pr:Project)
@@ -152,8 +159,10 @@ The advisory data is an OSV snapshot taken on 2026-11-29, and the counts above a
 | `blast advisories load/sync` | Loads the bundled snapshot, or refreshes from osv.dev. |
 | `blast exposure` | Lists which advisories reach which project in the loaded graph, and through which chain. |
 | `blast fix` | Prints the greedy upgrade plan. It reports `own`, `downstream` and `no fix available` separately. |
+| `blast drill [ECO:]PKG[@VER]` | The incident drill. Treats a package as compromised, with no advisory needed, and lists every project that reaches it, with the shortest chain and the number of hops. |
+| `blast spof` | Ranks packages by how many projects reach them. A project counts 1 / (1 + hops to its nearest copy), so near and shared packages rank first. It counts concentration only, not maintainers. |
 | `blast shared` | Lists vulnerable package versions that several projects reach. |
-| `blast cypher` | Prints the five main traversal and lookup queries. It does not list the advisory read behind `fix` or the writes in `ingest.py` and `advisories.py`. |
+| `blast cypher` | Prints the six main traversal and lookup queries. It does not list the advisory read behind `fix` or the writes in `ingest.py` and `advisories.py`. |
 | `blast why PKG[@VER]` | Prints one shortest chain per project and package version. Chains deeper than 64 edges are not followed. `blast exposure` shows one row per project, advisory and package. |
 | `blast check PKG[@VER]` | Shows the blast radius before a change: advisories, dependents, and a candidate version to move to. |
 | `blast diff OLD NEW` | Compares two lockfiles against the loaded advisories. `--fail-on-new` exits 1 when a new affected version appears, and 2 when the candidate has requirement lines Blast could not check. `--python 3.12` evaluates `requirements.txt` markers for that Python. |
@@ -168,9 +177,11 @@ claude mcp add blast -- /ABS/PATH/relate-blast/.venv/bin/blast --db /ABS/PATH/re
 
 For Codex, Gemini CLI or any other MCP client, use the command `/ABS/PATH/.venv/bin/blast` with the arguments `["--db", "/ABS/PATH/data/blast.rl", "mcp", "--read-only"]` over stdio.
 
-Use `--read-only` on the committed store. It leaves out `scan_lockfile`, the one tool that changes the store, so an agent cannot alter the demo. With it there are 7 tools, and without it 8:
+Use `--read-only` on the committed store. It leaves out `scan_lockfile`, the one tool that changes the store, so an agent cannot alter the demo. With it there are 9 tools, and without it 10:
 
 - `list_projects`, `exposure_report`, `fix_plan`, `shared_exposure`, `check_blast_radius` and `why_package`
+- `incident_drill`: which projects a compromised package would reach
+- `check_lockfile_change`: a pass, fail or inconclusive verdict with a plain reason, for a candidate lockfile or a single `name@version` bump. It reads only, because it compares in an in-memory graph.
 - `run_cypher`, which is read-only because Relate opens the store read-only
 - `scan_lockfile`, only when the server is writable
 
@@ -186,6 +197,21 @@ Try asking: "Before you bump lodash, check its blast radius." The agent calls `c
 ```
 
 Before it edits `package-lock.json`, the agent now knows that the bump touches three projects. It also knows the lowest fixed version that no other loaded advisory covers. Blast does not know every published version.
+
+A short agent exchange with the read-only server:
+
+```
+You:    A new axios release came out. Can I bump it in webshop?
+Agent:  (calls check_lockfile_change with project "webshop" and the candidate package-lock.json)
+Blast:  fail. "Fail: the change adds 36 new finding(s), the worst HIGH, for example GHSA-35jp-ww65-95wh on axios@1.6.0.
+         It removes 23. Checked against the 226 advisories loaded in this graph only."
+Agent:  I will not commit that lockfile. The bump adds 36 findings in the loaded advisories. Want me to try another version?
+
+You:    What if braces were compromised?
+Agent:  (calls incident_drill with "npm:braces")
+Blast:  3 of 5 projects reach it, all two hops down: admin-portal and webshop through mocha and chokidar,
+        legacy-build through webpack-dev-server and chokidar. No project depends on it directly.
+```
 
 ## Where the data lives
 

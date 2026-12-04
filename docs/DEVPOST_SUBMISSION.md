@@ -16,15 +16,19 @@
 Vulnerability scanners such as `npm audit` look at one project at a time. If you keep several projects, the useful questions cover all of them. Which of my projects does this flaw reach? Which upgrade would help most? Will this lockfile change make things worse? These are questions about connections, so a graph database fits. Relate runs inside the application as a single file, with no server and no signup.
 
 ### What it does
-Blast reads the lockfiles of all your projects into one Relate graph and joins them with public advisory data from OSV. Projects depend on packages, packages depend on other packages, and advisories affect package versions. We call a vulnerable version that sits anywhere in a project's dependency graph an exposure.
+Blast loads every lockfile you own into one local graph, so you can see which projects a bad package reaches before you change anything. The graph is one Relate file, joined with public advisory data from OSV. Projects depend on packages, packages depend on other packages, and advisories affect package versions. We call a vulnerable version that sits anywhere in a project's dependency graph an exposure.
 
-Blast does not detect more than `npm audit`, `pip-audit` or Dependabot, which use overlapping data. It answers the questions that need every project in one place.
+Scanners such as `npm audit`, `pip-audit` and Dependabot work one project at a time. Servers such as GUAC and Dependency-Track look across projects, but they need SBOMs and a running service. Blast needs neither, and it can answer "what if this package were compromised tomorrow?" before any advisory exists. It does not find more flaws than those tools: its advisory data overlaps with theirs, and it matches by package version.
 
+It answers the questions that need every project in one place.
+
+- **What if this package were compromised?** `blast drill npm:braces` lists every project that reaches `braces`, direct or transitive, with the shortest chain. In the demo, three of the five projects reach it, all two levels down, and none depends on it directly. No advisory is needed, so you can run it the day a package is reported hijacked. (`blast drill`)
 - **Which projects share a vulnerable package?** In the demo, one `lodash` version is reached by three of the five projects, and one `express` version by two. Twelve vulnerable versions are shared in total. (`blast shared`)
 - **Why is a project exposed?** Blast prints the shortest chain, for example `legacy-build -> webpack-dev-server -> ... -> decode-uri-component`, five dependencies deep. (`blast why`)
 - **Which upgrades matter most?** A greedy plan ranks upgrades by how many exposures they could clear. In the demo, the first four steps could clear about two thirds of all exposures. A parent package only clears what sits below it if its new release drops the vulnerable dependency, and Blast cannot check that. (`blast fix`)
 - **Does a lockfile change make things worse?** Blast compares a candidate lockfile with the current one. The demo candidate removes 23 findings and adds 36, mostly in `axios`. A finding is one advisory on one package version. In eight of the 23 removals, the same advisory still affects the package at another version. With `--fail-on-new` the command exits with an error when any new affected version appears, so CI can block the change.
-- **Can a coding agent ask first?** An MCP server lets an agent check a package before it edits a lockfile. We point judges at its read-only mode, which cannot change the store.
+- **Can a coding agent ask first?** An MCP server lets an agent run the drill, check a package, or ask for a pass or fail on a candidate lockfile before it commits. We point judges at its read-only mode, which cannot change the store.
+- **What is concentrated?** `blast spof` ranks the packages that the most projects reach, nearest first. It counts package concentration only, not maintainers.
 - **What does it look like?** `blast viz` writes an offline page with the vulnerable package in the middle and the chains to your projects around it.
 
 Blast knows only the advisories it has loaded, and it matches by version, not by whether your code calls the vulnerable function. Its upgrade targets are advisory-reported versions, re-checked against every loaded advisory for that package.
@@ -58,6 +62,7 @@ Run these from a fresh clone. The comments show what you should see.
 git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast
 uv sync --frozen && . .venv/bin/activate   # locked install for macOS/Linux; tested with Python 3.12, relate-db 1.5.0, mcp 1.30.0
 # without uv: python3 -m venv .venv && . .venv/bin/activate && pip install -e .
+blast drill npm:braces          # 3 of 5 projects reach it, two hops down, none directly
 blast shared                    # 12 vulnerable versions shared by two or more projects
 blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # admin-portal, legacy-build, webshop
 blast fix --limit 4             # 208 exposures; the four steps shown cover 142 of them
