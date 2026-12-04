@@ -60,12 +60,12 @@ def _disambiguate(db, locks: list[Lock]) -> None:
         if not lk.auto_name:
             continue
         d = dirs_of(lk)
-        if d in stored.get(lk.project, ()):
-            continue  # rescan of the directory that already owns this name
+        if stored.get(lk.project) == {d}:
+            continue  # rescan of the one directory that owns this name
         if d in owner:
             lk.project = owner[d]  # ... or owns it under another name (disambiguated earlier)
             continue
-        clash = len(by_name[lk.project]) > 1 or (lk.project in stored and d not in stored[lk.project])
+        clash = len(by_name[lk.project]) > 1 or lk.project in stored  # a stored project spanning other directories is never replaced here
         if clash:
             lk.project = f"{lk.project}-{hashlib.sha1(d.encode()).hexdigest()[:6]}"
 
