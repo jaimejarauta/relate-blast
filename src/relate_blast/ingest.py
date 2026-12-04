@@ -17,12 +17,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__
 def _norm(p: str) -> str:
     """An absolute path inside the checkout becomes relative to it; stored keys and other paths pass through."""
     if not os.path.isabs(p):
-        return p
+        return p.replace("\\", "/")  # a Windows-written key means the same directory
     try:
         rel = os.path.relpath(p, ROOT)
     except ValueError:  # Windows: another drive has no relative path
         return p
-    return p if rel == os.pardir or rel.startswith(os.pardir + os.sep) else rel
+    rel = rel.replace("\\", "/")  # keys are portable: always "/"
+    return p if rel == ".." or rel.startswith("../") else rel
 
 
 def _key(path: str) -> str:
@@ -39,16 +40,21 @@ def _chunks(rows: list, n: int = BATCH):
 def _disambiguate(db, locks: list[Lock]) -> None:
     """Directory-derived project names must not merge different directories (two ``api/`` repos).
 
-    A colliding name gets a short hash of its directory appended; explicit --name is never changed.
+    A directory a stored project already owns keeps that project's name, whatever it was scanned with. Otherwise
+    a colliding name gets a short hash of its directory appended; explicit --name is never changed.
     """
     dirs_of = lambda lk: os.path.dirname(_key(lk.lockfile))
     stored = {}
     for r in db.execute("MATCH (p:Project) RETURN p.name AS n, p.dirs AS d, p.lockfiles AS l"):
         # projects from before `dirs` existed: fall back to their lockfile directories
         stored[r["n"]] = {_norm(d) for d in (r["d"] or [os.path.dirname(f) for f in (r["l"] or [])])} or {"?"}
+    owner: dict[str, str] = {}
+    for name, ds in stored.items():
+        for d in ds:
+            owner.setdefault(d, name)
     by_name: dict[str, set[str]] = {}
     for lk in locks:
-        if lk.auto_name:
+        if lk.auto_name and dirs_of(lk) not in owner:
             by_name.setdefault(lk.project, set()).add(dirs_of(lk))
     for lk in locks:
         if not lk.auto_name:
@@ -56,6 +62,9 @@ def _disambiguate(db, locks: list[Lock]) -> None:
         d = dirs_of(lk)
         if d in stored.get(lk.project, ()):
             continue  # rescan of the directory that already owns this name
+        if d in owner:
+            lk.project = owner[d]  # ... or owns it under another name (disambiguated earlier)
+            continue
         clash = len(by_name[lk.project]) > 1 or (lk.project in stored and d not in stored[lk.project])
         if clash:
             lk.project = f"{lk.project}-{hashlib.sha1(d.encode()).hexdigest()[:6]}"
