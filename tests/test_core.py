@@ -803,3 +803,67 @@ def test_run_cypher_total_is_the_real_row_count(tmp_path):
     out = asyncio.run(make_server(str(tmp_path / "t.rl")).call_tool("run_cypher", {"query": "MATCH (p:Package) RETURN p.id AS id"}))
     body = json.dumps(out, default=str)
     assert '\\"total\\": 765' in body or '"total": 765' in body
+
+
+def _pillow_feed(tmp_path):
+    db = str(tmp_path / "feed.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-test-pillow", "aliases": [], "ecosystem": "PyPI", "package": "pillow", "severity": "HIGH",
+                                         "summary": "bad", "ranges": [{"introduced": "0", "fixed": "10"}], "versions": []}])
+    return db
+
+
+def test_requirement_markers_decide_which_pins_are_active(tmp_path):
+    (tmp_path / "requirements.txt").write_text('a==1.0 ; python_version >= "3.10"\nb==2.0 ; python_version < "3.10"\nc==3.0\nd==4.0 ; not a marker (\n')
+    path = str(tmp_path / "requirements.txt")
+    assert sorted(parse_lockfile(path, "r", "3.12").packages) == ["PyPI:a@1.0", "PyPI:c@3.0"]
+    assert sorted(parse_lockfile(path, "r", "3.9").packages) == ["PyPI:b@2.0", "PyPI:c@3.0"]
+    assert parse_lockfile(path, "r", "3.12").skipped == ["d==4.0 ; not a marker ("]
+    with pytest.raises(ValueError):
+        parse_lockfile(path, "r", "three")
+
+
+def test_diff_counts_a_pin_whose_marker_turns_on(tmp_path):
+    from relate_blast import cli
+    db = _pillow_feed(tmp_path)
+    for d, marker in (("old", "<"), ("new", ">=")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "requirements.txt").write_text(f'pillow==9.5.0 ; python_version {marker} "3.10"\n')
+    old, new = str(tmp_path / "old" / "requirements.txt"), str(tmp_path / "new" / "requirements.txt")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--python", "3.12", "--fail-on-new"])
+    assert e.value.code == 1
+    cli.main(["--db", db, "diff", old, new, "--python", "3.9", "--fail-on-new"])  # on 3.9 the pin goes away: resolved, not introduced
+
+
+def test_explicit_name_cannot_shrink_a_project_or_claim_a_owned_lockfile():
+    s = Store(":memory:")
+    ingest.scan_paths(s, ["examples/webshop", "examples/ml-api"], "platform")
+    full = s.counts()
+    with pytest.raises(ValueError, match="platform spans .* pass all of them or use another name"):
+        ingest.scan_paths(s, ["examples/webshop"], "platform")
+    with pytest.raises(ValueError, match="already belongs to project platform"):
+        ingest.scan_paths(s, ["examples/webshop"], "other")
+    assert s.counts() == full
+    ingest.scan_paths(s, ["examples/webshop", "examples/ml-api"], "platform")  # all of them is fine
+    assert s.counts() == full
+
+
+def test_skipped_scan_writes_nothing_and_a_failed_scan_rolls_back(monkeypatch):
+    s = Store(":memory:")
+    advisories.load_file(s, "data/osv-snapshot.json")
+    ingest.scan_paths(s, ["examples/webshop", "examples/ml-api"], "platform")
+    advisories.load_file(s, "data/osv-snapshot.json")
+    full = s.counts()
+    real = advisories.link_db
+    monkeypatch.setattr(advisories, "link_db", lambda db: (_ for _ in ()).throw(AssertionError("relinked")))
+    assert ingest.scan_paths(s, ["examples/webshop"])["skipped"]  # every directory skipped: nothing to relink
+    assert s.counts() == full
+    monkeypatch.setattr(advisories, "link_db", lambda db: (real(db), (_ for _ in ()).throw(RuntimeError("injected")))[1])
+    with pytest.raises(RuntimeError):
+        ingest.scan_paths(s, ["examples/webshop", "examples/ml-api"], "platform")
+    assert s.counts() == full
+
+
+def test_fix_plan_counts_distinct_chains(demo_store):
+    plan = analysis.fix_plan(demo_store)
+    assert plan["paths"] == 351 and plan["chains"] == 126
