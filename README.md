@@ -1,6 +1,6 @@
 # Blast
 
-Blast loads every lockfile you own into one local graph, so you can see which projects a bad package reaches before you change anything. The graph is a single [Relate](https://relatedb.ai) file (Neo4j's embedded graph database), and Blast joins it with public advisories from OSV. It ships as a command line tool, an offline HTML viewer and an MCP server, so a coding agent can ask before it edits a lockfile.
+Blast loads every lockfile you own into one local graph, so you can see which projects a bad package reaches before you change anything. A lockfile is the file that pins every package version a project installs. The graph is a single [Relate](https://relatedb.ai) file (Neo4j's embedded graph database), and Blast joins it with public advisories from OSV. It ships as a command line tool, an offline HTML viewer and an MCP server, so a coding agent can ask before it edits a lockfile.
 
 Demo video (88 s): https://youtu.be/efcIhFDaz5E
 
@@ -93,10 +93,16 @@ The graph has this shape:
 ## How it uses Relate
 
 - **Single-file mode.** The store is `data/blast.rl`, committed to the repository (0.7 MB). One file per workspace is easy to copy, commit, diff in CI and hand to an agent, and it needs no server.
-- **Sharing the file.** Blast keeps each connection short: it opens the file, works and closes it. It retries for up to 10 seconds if another process holds the file. Four concurrent processes worked in our tests. An open and close takes about 4 ms on the author's Apple-silicon Mac (median of 50), and other machines will differ.
+
+- **Sharing the file.** Blast keeps each connection short: it opens the file, works and closes it. It retries for up to 10 seconds if another process holds the file. Four concurrent processes worked in our tests.
+  An open and close takes about 4 ms on the author's Apple-silicon Mac (median of 50). Other machines will differ.
+
 - **The model.** The demo store holds 5 projects, 765 package versions, 2,145 dependency edges scoped to a project, 226 advisory records, and 177 advisory-to-package matches.
+
 - **Cypher features.** Variable-length paths `[:DEPENDS_ON*0..64]` walked backwards from an advisory, `nodes(path)`, batched `UNWIND ... MERGE` loads, range indexes, list comprehensions, and `OPTIONAL MATCH` with `collect`. They run on Relate's Cypher 25 engine, though none of them is specific to Cypher 25.
+
 - **Python binding.** `pip install relate-db`. The MCP query tool opens the store with `read_only=True`, and Relate itself rejects writes.
+
 - **Inspect the store yourself.** The viewer prints the exposure query. `blast query "MATCH ..."` runs any Cypher. You can also open `data/blast.rl` with the `relate` command line tool.
 
 ## More commands
@@ -155,7 +161,7 @@ The advisory data is an OSV snapshot taken on 2026-11-29, and the counts above a
 
 | Command | What it does |
 |---|---|
-| `blast scan PATH...` | Loads lockfiles into the graph. It replaces a project and removes packages nothing reaches. It refuses a `--name` that would drop part of a multi-directory project or claim a lockfile another project owns, and it skips a directory that belongs to a multi-directory project. `--python 3.12` evaluates `requirements.txt` markers for that Python. |
+| `blast scan PATH...` | Loads lockfiles into the graph. It replaces a project and removes packages nothing reaches. It refuses a `--name` that would drop part of a multi-directory project or claim a lockfile another project owns, and it skips a directory that belongs to a multi-directory project. `--python` and `--platform` set the target for `requirements.txt` markers. A rescan of one lockfile re-reads the project's other lockfiles, and is refused if one has gone. |
 | `blast advisories load/sync` | Loads the bundled snapshot, or refreshes from osv.dev. |
 | `blast exposure` | Lists which advisories reach which project in the loaded graph, and through which chain. |
 | `blast fix` | Prints the greedy upgrade plan. It reports `own`, `downstream` and `no fix available` separately. |
@@ -165,7 +171,7 @@ The advisory data is an OSV snapshot taken on 2026-11-29, and the counts above a
 | `blast cypher` | Prints the six main traversal and lookup queries. It does not list the advisory read behind `fix` or the writes in `ingest.py` and `advisories.py`. |
 | `blast why PKG[@VER]` | Prints one shortest chain per project and package version. Chains deeper than 64 edges are not followed. `blast exposure` shows one row per project, advisory and package. |
 | `blast check PKG[@VER]` | Shows the blast radius before a change: advisories, dependents, and a candidate version to move to. |
-| `blast diff OLD NEW` | Compares two lockfiles against the loaded advisories. `--fail-on-new` exits 1 when a new affected version appears, and 2 when the candidate has requirement lines Blast could not check. `--python 3.12` evaluates `requirements.txt` markers for that Python. |
+| `blast diff OLD NEW` | Compares two lockfiles against the loaded advisories. `--fail-on-new` exits 1 when a new affected version appears, and 2 when the candidate has requirement lines Blast could not check. `--python` and `--platform` set the target for `requirements.txt` markers. |
 | `blast viz` | Writes a self-contained HTML graph, an all-chains view and the fix plan. |
 | `blast query CYPHER` | Runs raw Cypher. |
 
@@ -237,10 +243,10 @@ The tests cover the parsers on real lockfiles, version ranges, path and diamond 
 - **Fix plan.** The plan is a heuristic, not a minimal set. "Downstream" counts depend on a new release dropping the vulnerable dependency, which Blast does not verify. A newer advisory can reopen a recommended version later.
 - **Diff.** `blast diff` compares two lockfiles, not a single upgrade. The sample candidate changes several packages at once, so it is not the plan's single bump.
 - **Chains.** `blast why` returns one shortest chain per project and package, not every chain.
-- **Lockfile formats.** In `requirements.txt`, a pin whose marker is false is treated as not installed. Markers are evaluated for this machine, or for the Python you give with `--python`. `uv.lock` environment markers are ignored, so Blast combines every locked branch and a package installed on one platform only still counts. Poetry edges link to every locked version of a dependency name, because constraints are not evaluated. Cargo identity ignores the registry or git source. npm workspaces are ignored, though peer dependencies are followed. `package-lock.json` version 1 is unsupported.
+- **Lockfile formats.** In `requirements.txt`, a pin whose marker is false is treated as not installed. Markers are evaluated for the target you give with `--python` (3.12 or 3.12.4) and `--platform` (linux, darwin or win32). Anything you leave out counts as possible, so the gate fails closed: a pin that could apply on some target is kept. `uv.lock` environment markers are ignored, so Blast combines every locked branch and a package installed on one platform only still counts. Poetry edges link to every locked version of a dependency name, because constraints are not evaluated. Cargo identity ignores the registry or git source. npm workspaces are ignored, though peer dependencies are followed. `package-lock.json` version 1 is unsupported.
 - **Versions.** Version comparison is a compact comparator, not a full semver or PEP 440 implementation. Pre-release edge cases may differ.
 - **Viewer.** The radial view offers 14 vulnerable packages, ranked by severity weighted by how many projects and chains reach them, so a critical package with narrow reach can be left out. It draws up to 40 chains for each. The subtitle says so, and the tables and the command line are complete.
-- **Writes.** Replacing the advisory feed is one transaction. A project scan is one write session per command, not one transaction.
+- **Writes.** Replacing the advisory feed is one transaction. A scan is one too: replacing the project, removing unreachable packages and relinking advisories commit together or not at all.
 - **Concurrency.** Relate is a single-process engine. Blast shares the file by opening it per call, which suits agent tool calls but not heavy writing.
 
 ## AI and third-party disclosure

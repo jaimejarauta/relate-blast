@@ -2,7 +2,7 @@
 
 **Project title:** Blast
 
-**Tagline (short):** Trace vulnerable dependencies across all your projects and compare advisory exposure before merging a lockfile change.
+**Tagline (short):** See which of your projects a bad package reaches, before you change anything.
 
 **Challenge / category:** none (open-ended; "Context, connected")
 
@@ -16,7 +16,7 @@
 Vulnerability scanners such as `npm audit` look at one project at a time. If you keep several projects, the useful questions cover all of them. Which of my projects does this flaw reach? Which upgrade would help most? Will this lockfile change make things worse? These are questions about connections, so a graph database fits. Relate runs inside the application as a single file, with no server and no signup.
 
 ### What it does
-Blast loads every lockfile you own into one local graph, so you can see which projects a bad package reaches before you change anything. The graph is one Relate file, joined with public advisory data from OSV. Projects depend on packages, packages depend on other packages, and advisories affect package versions. We call a vulnerable version that sits anywhere in a project's dependency graph an exposure.
+Blast loads every lockfile you own into one local graph, so you can see which projects a bad package reaches before you change anything. A lockfile is the file that pins every package version a project installs. The graph is one Relate file, joined with public advisory data from OSV. Projects depend on packages, packages depend on other packages, and advisories affect package versions. We call a vulnerable version that sits anywhere in a project's dependency graph an exposure.
 
 Scanners such as `npm audit`, `pip-audit` and Dependabot work one project at a time. Servers such as GUAC and Dependency-Track look across projects, but they need SBOMs and a running service. Blast needs neither, and it can answer "what if this package were compromised tomorrow?" before any advisory exists. It does not find more flaws than those tools: its advisory data overlaps with theirs, and it matches by package version.
 
@@ -63,10 +63,10 @@ git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast
 uv sync --frozen && . .venv/bin/activate   # locked install for macOS/Linux; tested with Python 3.12, relate-db 1.5.0, mcp 1.30.0
 # without uv: python3 -m venv .venv && . .venv/bin/activate && pip install -e .
 blast drill npm:braces          # 3 of 5 projects reach it, two hops down, none directly
-blast shared                    # 12 vulnerable versions shared by two or more projects
-blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # admin-portal, legacy-build, webshop
-blast fix --limit 4             # 208 exposures; the four steps shown cover 142 of them
+blast shared                    # 12 vulnerable versions shared by two or more projects; lodash@4.17.15 reaches three of the five
+blast fix --limit 4             # 208 exposures; the four steps shown could clear 142 of them, if the new releases drop the vulnerable dependencies
 blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # 36 introduced, 23 resolved, 5 unchanged
+blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # admin-portal, legacy-build, webshop
 blast --db demo-rebuild.rl demo # rebuild the graph from the bundled lockfiles into a fresh file
 ```
 
