@@ -41,7 +41,10 @@ def short(pid: str) -> str:
 
 def cmd_scan(a, store):
     r = ingest.scan_paths(store, a.paths, a.name)
-    print(f"scanned {clean(', '.join(r['projects']))}: {r['packages']} packages, {r['edges']} dependency edges, {r['affects']} advisory matches")
+    for msg in r["skipped"]:
+        print(f"skipped: {clean(msg)}", file=sys.stderr)
+    if r["projects"]:
+        print(f"scanned {clean(', '.join(r['projects']))}: {r['packages']} packages, {r['edges']} dependency edges, {r['affects']} advisory matches")
 
 
 def cmd_advisories(a, store):
@@ -158,7 +161,8 @@ def cmd_diff(a, store):
         print("error: advisory feed is empty (run `blast advisories load` or `blast advisories sync` first); refusing to report a clean diff", file=sys.stderr)
         sys.exit(2)
     mem = Store(":memory:")
-    ingest.ingest(mem, [parse_lockfile(a.old, "before"), parse_lockfile(a.new, "after")])
+    old, new_lock = parse_lockfile(a.old, "before"), parse_lockfile(a.new, "after")
+    ingest.ingest(mem, [old, new_lock])
     advisories.load_records(mem, recs)
     rows = analysis.summarize(analysis.exposure(mem))
     new, gone, steady = analysis.diff_rows(
@@ -173,8 +177,13 @@ def cmd_diff(a, store):
     for r in sorted(gone, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
         print(c("  - ", "32") + f"{clean(r['severity']):<8} {clean(r['advisory'])}  was via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
     print("  coverage: advisories come from the loaded feed (data/osv-snapshot.json or the last sync); a version it was never queried for can hide an advisory.")
+    for lk, path in ((old, a.old), (new_lock, a.new)):
+        if lk.skipped:
+            print(f"  warning: {path}: {len(lk.skipped)} requirement line(s) without an exact pin were not checked, e.g. {clean(lk.skipped[0])!r}", file=sys.stderr)
     if a.fail_on_new and new:
         sys.exit(1)
+    if a.fail_on_new and new_lock.skipped:
+        sys.exit(2)  # the candidate has dependencies the diff could not see: no clean verdict
 
 
 def cmd_viz(a, store):

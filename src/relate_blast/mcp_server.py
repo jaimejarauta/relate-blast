@@ -99,7 +99,7 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
         try:
             with store.session(write=False) as db:
                 res = db.execute(query)
-                rows = [_plain(dict(r)) for r in res][: limit + 1]
+                rows = [_plain(dict(r)) for r in res]  # all of them, so `total` is the real count; _cap trims
         except Exception as e:  # engine errors explain themselves; hand them to the agent
             return {"error": str(e), "schema": "(Project {name})-[:DIRECT]->(Package {id,name,version,ecosystem})-[:DEPENDS_ON]->(Package)<-[:AFFECTS {fixed}]-(Advisory {id,severity,summary})"}
         return _cap(rows, limit)
