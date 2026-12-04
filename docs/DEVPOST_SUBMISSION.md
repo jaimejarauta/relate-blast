@@ -29,7 +29,7 @@ It answers the questions that need every project in one place.
 - **Does a lockfile change make things worse?** Blast compares a candidate lockfile with the current one. The demo candidate removes 23 findings and adds 36, mostly in `axios`. A finding is one advisory on one package version. With `--fail-on-new` the command exits with an error when any new affected version appears, so CI can block the change.
 - **Can a coding agent ask first?** An MCP server lets an agent run the drill, check a package, or ask for a pass or fail on a candidate lockfile before it commits. We point judges at its read-only mode, which cannot change the store.
 - **What is concentrated?** `blast spof` ranks packages by how widely and how closely projects reach them, so a package that two projects use directly can rank above one that three projects bury deep. It counts package concentration only, not maintainers.
-- **What does it look like?** `blast viz` writes an offline page with the vulnerable package in the middle and the chains to your projects around it. Its Incident drill tab ripples out from one of the most widely reached packages, hop by hop, to the projects that reach it.
+- **What does it look like?** `blast viz` writes an offline page that answers "which of your projects does this package reach?" in a sentence, with the package in the middle and the chains to your projects around it. Its Incident drill tab ripples out from one of the most widely reached packages, hop by hop, to the projects that reach it.
 
 Blast knows only the advisories it has loaded, and it matches by version, not by whether your code calls the vulnerable function. Its upgrade targets are advisory-reported versions, re-checked against every loaded advisory for that package.
 
