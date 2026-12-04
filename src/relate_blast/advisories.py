@@ -110,6 +110,8 @@ def load_records(store: Store, records: list[dict]) -> int:
         for r in records
     ]
     with store.session(write=True) as db:
+        # every version comparison runs here, before the first write: a record that cannot be compared raises with the old feed intact
+        edges = _edges(rows, list(db.execute(_PKGS)))
         db.execute("MATCH (a:Advisory) DETACH DELETE a")
         for i in range(0, len(rows), 200):
             db.execute(
@@ -118,7 +120,7 @@ def load_records(store: Store, records: list[dict]) -> int:
                 "a.ecosystem = r.eco, a.package = r.pkg, a.ranges = r.ranges, a.versions = r.versions",
                 {"rows": rows[i : i + 200]},
             )
-        return link_db(db)
+        return _write_edges(db, edges)
 
 
 def link(store: Store) -> int:
@@ -126,11 +128,11 @@ def link(store: Store) -> int:
         return link_db(db)
 
 
-def link_db(db) -> int:
-    """(Re)compute (:Advisory)-[:AFFECTS {fixed}]->(:Package) from stored ranges."""
-    advs = list(db.execute("MATCH (a:Advisory) RETURN a.key AS id, a.ecosystem AS eco, a.package AS pkg, a.ranges AS ranges, a.versions AS versions"))
-    pkgs = list(db.execute("MATCH (p:Package) RETURN p.id AS id, p.ecosystem AS eco, p.name AS name, p.version AS version"))
-    db.execute("MATCH ()-[r:AFFECTS]->() DELETE r")
+_PKGS = "MATCH (p:Package) RETURN p.id AS id, p.ecosystem AS eco, p.name AS name, p.version AS version"
+
+
+def _edges(advs: list[dict], pkgs: list[dict]) -> list[dict]:
+    """AFFECTS edges for advisories {key, eco, pkg, ranges, versions} (ranges and versions as JSON text)."""
     by_key: dict[tuple, list[dict]] = {}
     for p in pkgs:
         by_key.setdefault((p["eco"], _canon(p["eco"], p["name"])), []).append(p)
@@ -139,7 +141,12 @@ def link_db(db) -> int:
         for p in by_key.get((a["eco"], _canon(a["eco"], a["pkg"])), []):
             fixed = in_ranges(p["version"], json.loads(a["ranges"]), json.loads(a["versions"]))
             if fixed is not None:
-                edges.append({"a": a["id"], "p": p["id"], "fixed": fixed})
+                edges.append({"a": a["key"], "p": p["id"], "fixed": fixed})
+    return edges
+
+
+def _write_edges(db, edges: list[dict]) -> int:
+    db.execute("MATCH ()-[r:AFFECTS]->() DELETE r")
     for i in range(0, len(edges), 300):
         db.execute(
             "UNWIND $e AS e MATCH (a:Advisory {key: e.a}), (p:Package {id: e.p}) "
@@ -147,6 +154,12 @@ def link_db(db) -> int:
             {"e": edges[i : i + 300]},
         )
     return len(edges)
+
+
+def link_db(db) -> int:
+    """(Re)compute (:Advisory)-[:AFFECTS {fixed}]->(:Package) from stored ranges."""
+    advs = [{"key": a["id"], **a} for a in db.execute("MATCH (a:Advisory) RETURN a.key AS id, a.ecosystem AS eco, a.package AS pkg, a.ranges AS ranges, a.versions AS versions")]
+    return _write_edges(db, _edges(advs, list(db.execute(_PKGS))))
 
 
 def load_file(store: Store, path: str) -> int:
