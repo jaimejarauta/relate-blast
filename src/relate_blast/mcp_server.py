@@ -6,7 +6,7 @@ import os
 
 from mcp.server.fastmcp import FastMCP
 
-from . import analysis, ingest
+from . import analysis, gate, ingest, reach
 from .store import DEFAULT_DB, Store
 
 ROW_LIMIT = 50
@@ -78,6 +78,24 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
         ecosystem: npm | PyPI | crates.io (optional).
         """
         return analysis.blast_radius(store, package, ecosystem)
+
+    @mcp.tool()
+    def incident_drill(package: str) -> dict:
+        """What if this package were compromised? Every project that reaches `[ecosystem:]name[@version]`, direct or transitive, with its shortest chain. Needs no advisory."""
+        return reach.drill(store, package)
+
+    @mcp.tool()
+    def check_lockfile_change(project: str, candidate_lockfile: str | None = None, bump: str | None = None) -> dict:
+        """Pre-commit gate. Give a project and either a candidate lockfile path or a single `name@version` bump.
+
+        Returns verdict pass, fail or inconclusive with a plain-language reason. A lockfile is compared with the project's
+        current one (new findings fail it); a bump checks that exact version against the loaded advisories only.
+        """
+        if candidate_lockfile:
+            return gate.lockfile_verdict(store, project, candidate_lockfile)
+        if bump:
+            return gate.bump_verdict(store, project, bump)
+        return {"verdict": "inconclusive", "reason": "Give candidate_lockfile or bump."}
 
     @mcp.tool()
     def why_package(package: str, project: str | None = None) -> dict:

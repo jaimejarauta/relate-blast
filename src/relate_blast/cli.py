@@ -8,7 +8,7 @@ import os
 import re
 import sys
 
-from . import __version__, advisories, analysis, ingest, viz
+from . import __version__, advisories, analysis, gate, ingest, reach, viz
 from .parsers import parse_lockfile
 from .store import DEFAULT_DB, Store
 
@@ -160,14 +160,7 @@ def cmd_diff(a, store):
     if not recs:
         print("error: advisory feed is empty (run `blast advisories load` or `blast advisories sync` first); refusing to report a clean diff", file=sys.stderr)
         sys.exit(2)
-    mem = Store(":memory:")
-    old, new_lock = parse_lockfile(a.old, "before", a.python), parse_lockfile(a.new, "after", a.python)
-    ingest.ingest(mem, [old, new_lock])
-    advisories.load_records(mem, recs)
-    rows = analysis.summarize(analysis.exposure(mem))
-    new, gone, steady = analysis.diff_rows(
-        [r for r in rows if r["project"] == "before"], [r for r in rows if r["project"] == "after"]
-    )
+    old, new_lock, new, gone, steady = gate.compare(recs, a.old, a.new, a.python)
     print(f"{a.old} -> {a.new}")
     print(f"  introduced: {len(new)}   resolved: {len(gone)}   unchanged: {steady}")
     if len(new) > 20:
@@ -184,6 +177,30 @@ def cmd_diff(a, store):
         sys.exit(1)
     if a.fail_on_new and new_lock.skipped:
         sys.exit(2)  # the candidate has dependencies the diff could not see: no clean verdict
+
+
+def cmd_drill(a, store):
+    d = reach.drill(store, a.package)
+    if a.json:
+        print(json.dumps(d, indent=1))
+        return
+    if not d["found"]:
+        print(f"{clean(a.package)}: not in the graph (scan a project that uses it first)")
+        return
+    vers = ", ".join(d["versions_in_graph"])
+    print(f"If {clean(a.package)} were compromised: {d['total_projects']} of {d['of']} projects reach it (versions in the graph: {clean(vers)})")
+    for p in d["projects"]:
+        print(f"  {clean(p['project']):<14} {' -> '.join(short(x) for x in p['chain'])}  [{p['hops']} hop{'s' if p['hops'] != 1 else ''} from a direct dependency]")
+
+
+def cmd_spof(a, store):
+    rows = reach.spof(store, a.limit)
+    if a.json:
+        print(json.dumps(rows, indent=1))
+        return
+    print("Packages reached by the most projects, nearest first. score = sum over projects of 1 / (1 + hops).")
+    for r in rows:
+        print(f"{clean(r['package']):<34} {r['count']} projects  nearest {r['nearest']} hop(s)  score {r['score']:<5} {clean(', '.join(r['projects']))}")
 
 
 def cmd_viz(a, store):
@@ -258,6 +275,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("new")
     sp.add_argument("--python", help="evaluate requirements.txt markers for this Python (like 3.12) instead of this machine")
     sp.add_argument("--fail-on-new", action="store_true", help="exit 1 if the change introduces exposure (CI gate)")
+    sp = add("drill", cmd_drill, "incident drill: treat a package as compromised and list every project that reaches it")
+    sp.add_argument("package", help="[ecosystem:]name[@version], like npm:braces or npm:lodash@4.17.15")
+    sp.add_argument("--json", action="store_true")
+    sp = add("spof", cmd_spof, "single points of failure: packages that the most projects reach, nearest first")
+    sp.add_argument("--limit", type=int, default=15)
+    sp.add_argument("--json", action="store_true")
     sp = add("viz", cmd_viz, "write a self-contained HTML graph of the exposure")
     sp.add_argument("-o", "--output", default="blast.html")
     sp.add_argument("--project")
