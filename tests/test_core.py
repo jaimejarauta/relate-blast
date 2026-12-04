@@ -490,3 +490,14 @@ def test_why_accepts_disambiguated_copy_label(tmp_path):
     ids = sorted({w["package"] for w in analysis.why(s, "s")})
     assert len(ids) == 2
     assert [w["package"] for w in analysis.why(s, ids[1].split(":", 1)[1])] == [ids[1]]
+
+
+def test_severity_filter_keeps_upgrade_targets(demo_store):
+    """--min-severity only narrows what a step covers; targets still come from every loaded advisory."""
+    full = {s["package"]: s["upgrade_to"] for s in analysis.fix_plan(demo_store)["steps"]}
+    high = analysis.fix_plan(demo_store, min_severity="HIGH")["steps"]
+    assert high and all(s["upgrade_to"] == full[s["package"]] for s in high if s["package"] in full)
+    wds = analysis.fix_plan(demo_store, min_severity="HIGH")
+    targets = {s["package"]: s["upgrade_to"] for s in wds["steps"]}
+    assert targets["npm:webpack-dev-server@3.11.0"] == "5.2.6"
+    assert analysis.fix_plan(demo_store, min_severity="HIGH")["exposed_items"] < analysis.fix_plan(demo_store)["exposed_items"]

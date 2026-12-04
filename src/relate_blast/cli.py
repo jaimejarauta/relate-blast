@@ -93,7 +93,7 @@ def cmd_fix(a, store):
         elif s["role"] == "vulnerable package":
             to = " -> (no known safe version)"
         else:
-            to = ""
+            to = " -> (no target known: look for a release that drops it)"
         parts = [f"{s['own']} own", f"{s['downstream']} downstream (unverified)"]
         if s["no_fix"]:
             parts.append(f"{s['no_fix']} no fix available")

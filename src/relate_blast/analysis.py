@@ -125,8 +125,10 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
     the vulnerable version in; for transitive nodes that is the thing to verify).
     """
     with store.snapshot():  # exposure rows and advisory index from one consistent view
-        rows = exposure(store, project, min_severity)
+        all_rows = exposure(store, project)
         index = advisory_index(store)
+    floor = sev_rank(min_severity) if min_severity else 0
+    rows = [r for r in all_rows if sev_rank(r["severity"]) >= floor]
     chains: dict[tuple, list[list[str]]] = defaultdict(list)
     meta: dict[tuple, dict] = {}
     for r in rows:
@@ -138,7 +140,7 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
         common = set(cs[0]).intersection(*cs[1:])
         for node in common:
             covers[node].add(k)
-    leaf_fix = _leaf_fixes(rows)
+    leaf_fix = _leaf_fixes(all_rows)  # targets come from every loaded advisory: the filter only picks what to cover
     reopen: dict[str, list[str]] = {}
     for pkg, f in list(leaf_fix.items()):
         if f:
