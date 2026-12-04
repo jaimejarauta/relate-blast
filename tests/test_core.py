@@ -686,3 +686,58 @@ def test_failed_feed_load_keeps_the_old_feed(tiny):
     with pytest.raises(Exception):
         advisories.load_records(tiny, [bad])
     assert len(analysis.exposure(tiny)) == n
+
+
+def test_requirements_hash_with_space_and_comment_ending_in_backslash(tmp_path):
+    (tmp_path / "requirements.txt").write_text(
+        "fixture==1.0 \\\n    --hash sha256:aaa \\\n    --hash sha256:bbb\n"
+        "# a full-line comment ending in a backslash \\\n"
+        "next==2.0\n")
+    lk = parse_lockfile(str(tmp_path / "requirements.txt"), "r")
+    assert sorted(lk.packages) == ["PyPI:fixture@1.0", "PyPI:next@2.0"]
+
+
+def test_rescan_never_erases_a_multi_dir_project_named_like_one_dir():
+    s = Store(":memory:")
+    ingest.scan_paths(s, ["examples/webshop", "examples/ml-api"], "webshop")
+    pkgs = s.counts()["Package"]
+    ingest.scan_paths(s, ["examples/webshop"])
+    assert s.counts()["Package"] >= pkgs
+    assert s.run("MATCH (p:Project {name: 'webshop'})-[:DIRECT]->(k:Package {ecosystem: 'PyPI'}) RETURN count(k) AS c")[0]["c"] > 0
+
+
+def test_feed_load_with_a_non_text_summary_keeps_the_old_feed(tiny):
+    n = len(analysis.exposure(tiny))
+    bad = {"id": "GHSA-bad", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": {"x": 1},
+           "ranges": [{"introduced": "0", "fixed": "1.2.0"}], "versions": []}
+    with pytest.raises(ValueError):
+        advisories.load_records(tiny, [bad])
+    assert n > 0 and len(analysis.exposure(tiny)) == n
+
+
+def test_duplicate_advisory_rows_are_merged_and_stay_consistent(tiny):
+    rec = lambda lo, hi: {"id": "GHSA-dup", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "x",
+                          "ranges": [{"introduced": lo, "fixed": hi}], "versions": []}
+    advisories.load_records(tiny, [rec("1.0.0", "1.2.0"), rec("2.0.0", "3.0.0")])  # c@1.1.0 is in the first range only
+    first = analysis.exposure(tiny)
+    assert first and {r["advisory"] for r in first} == {"GHSA-dup"}
+    advisories.link(tiny)  # relinking from the stored ranges gives the same answer
+    assert analysis.exposure(tiny) == first
+    assert len(tiny.run("MATCH (a:Advisory {id: 'GHSA-dup'}) RETURN a")) == 1
+
+
+def test_shared_cypher_groups_by_package_version():
+    from relate_blast.parsers import Lock, pid
+    s = Store(":memory:")
+    locks = []
+    for name, suffix in (("a", ""), ("b", "#1")):
+        lk = Lock(name, "npm", f"{name}/package-lock.json")
+        i = pid("npm", "c", "1.1.0") + suffix
+        lk.packages[i] = ("c", "1.1.0")
+        lk.direct = {i: False}
+        locks.append(lk)
+    ingest.ingest(s, locks)
+    advisories.load_records(s, [{"id": "GHSA-test-0003", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH",
+                                 "summary": "x", "ranges": [{"introduced": "0", "fixed": "1.2.0"}], "versions": []}])
+    rows = s.run(analysis.SHARED_CYPHER)  # the query as printed, not the Python wrapper
+    assert len(rows) == 1 and sorted(rows[0]["projects"]) == ["a", "b"]
