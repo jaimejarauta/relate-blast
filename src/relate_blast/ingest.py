@@ -50,8 +50,8 @@ def _disambiguate(db, locks: list[Lock]) -> None:
         stored[r["n"]] = {_norm(d) for d in (r["d"] or [os.path.dirname(f) for f in (r["l"] or [])])} or {"?"}
     owner: dict[str, str] = {}
     for name, ds in stored.items():
-        for d in ds:
-            owner.setdefault(d, name)
+        if len(ds) == 1:  # a project spanning several directories (scanned with --name) is not renamed or replaced by one of them
+            owner.setdefault(next(iter(ds)), name)
     by_name: dict[str, set[str]] = {}
     for lk in locks:
         if lk.auto_name and dirs_of(lk) not in owner:
