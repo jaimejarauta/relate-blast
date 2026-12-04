@@ -6,12 +6,12 @@ Blast loads the lockfiles of all your projects into one [Relate](https://related
 
 ## Quickstart (about 30 seconds, no keys, offline after `pip install`)
 
-Needs Python 3.11+ only. The committed Relate store (`data/blast.rl`: 5 projects, 765 package versions, 226 advisory records of which 177 match a package version in the graph) is already built.
+Needs Python 3.11+ only. Tested with Python 3.12, `relate-db` 1.5.0 and `mcp` 1.30.0 (`pyproject.toml` requires `relate-db>=1.5.0,<2` and `mcp>=1.30,<2`; `uv.lock` pins the tested set, `uv sync --frozen` recreates it). The committed Relate store (`data/blast.rl`: 5 projects, 765 package versions, 226 advisory records of which 177 match a package version in the graph) is already built.
 
 ```bash
 git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast
 python3 -m venv .venv && . .venv/bin/activate && pip install -e .
-blast shared                           # 1. two repos, one vulnerable node: webshop and admin-portal share 12 vulnerable versions
+blast shared                           # 1. 12 vulnerable package versions are shared across the demo workspace; express and lodash are the named examples
 blast fix --limit 4                    # 2. greedy upgrade plan; steps 3 and 4 (express, lodash) each cover several projects at once
 blast why decode-uri-component         # 3. the five-hop chain a scanner reports as one line
 blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # 4. what-if
@@ -19,19 +19,19 @@ blast viz -o blast.html && open blast.html     # 5. the interactive blast-radius
 blast cypher                           # the built-in analysis queries
 ```
 
-In the viewer: pick a vulnerable package in the chips (top), click a project to light up its chain and get the upgrade path. `docs/blast-demo.html` is a prebuilt copy, open it directly. Rebuild the store from the bundled lockfiles and advisory snapshot any time with `rm data/blast.rl && blast demo`.
+In the viewer: pick a vulnerable package in the chips (top), click a project to light up its chain and get the upgrade path. `docs/blast-demo.html` is a prebuilt copy, open it directly. Rebuild the store from the bundled lockfiles and advisory snapshot into a fresh file any time with `blast --db demo-rebuild.rl demo` (it reproduces the graph and the results; the file differs byte for byte because it embeds scan timestamps).
 
 ## How it differs from a scanner
 
-`npm audit`, `pip-audit` and Dependabot detect vulnerable versions per project. Blast does not try to detect better: it reads the same OSV/GHSA data. What it adds is one store holding the dependency graph of every project, so the follow-up questions become graph queries.
+`npm audit`, `pip-audit` and Dependabot detect vulnerable versions per project. Blast does not try to detect better: it reads the same OSV/GHSA data. What it adds is one store holding the dependency graph of every project, so cross-project questions become graph queries. Scanners already show some of this (`npm audit` prints dependency paths and suggests fixes per project).
 
 | Question | Typical scanner | Blast (Relate graph query) |
 |---|---|---|
-| Why am I exposed? | one line: package, version | the full chain per project, e.g. `legacy-build -> webpack-dev-server -> http-proxy-middleware -> micromatch -> snapdragon -> source-map-resolve -> decode-uri-component` (`blast why`) |
-| Which upgrades matter most? | one fix or one PR per advisory | a greedy plan (a heuristic, not a proven minimum) where a package only counts if it is on **every returned path**: bumping `webpack-dev-server` to 5.2.6 would potentially cover 46 exposures at once, 6 directly and 40 further down the chain, if the new release drops the old children (`blast fix`) |
-| Is it shared across projects? | each project reported alone | `lodash@4.17.15` is one node reached by `legacy-build`, `webshop` and `admin-portal`; `express@4.17.1` by `webshop` and `admin-portal`. One upgrade decision, several repos (`blast shared`) |
-| Will this change make things worse? | nothing until after you merge | load a hypothetical lockfile and diff: the webshop batch upgrade resolves 15 advisories and introduces 28 more advisories (counted per advisory and package), for the loaded feed, which includes the candidate lockfile's versions (`blast diff`, `--fail-on-new` for CI) |
-| Can my coding agent ask first? | flat per-repo CLI output, no cross-repo graph tools | 8-tool MCP server, read-only Cypher enforced by Relate (`check_blast_radius`, `fix_plan`, `shared_exposure`, ...) |
+| Why am I exposed? | a per-project report | the shortest chain per project and package version, e.g. `legacy-build -> webpack-dev-server -> http-proxy-middleware -> micromatch -> snapdragon -> source-map-resolve -> decode-uri-component` (`blast why`) |
+| Which upgrades matter most? | a fix or PR per project and advisory | a greedy plan (a heuristic, not a proven minimum) where a package only counts if it is on **every returned path**: bumping `webpack-dev-server` to 5.2.6 would potentially cover 46 exposures at once, 6 directly and 40 further down the chain, if the new release drops the old children (`blast fix`) |
+| Is it shared across projects? | each project reported on its own | `lodash@4.17.15` is one node reached by `legacy-build`, `webshop` and `admin-portal`; `express@4.17.1` by `webshop` and `admin-portal`. One upgrade decision, several repos (`blast shared`) |
+| Will this change make things worse? | audit the new lockfile once you have it | load a candidate lockfile and diff it against the current one: the webshop batch upgrade (several packages at once, including axios, express and lodash at versions other than the plan's) resolves 15 advisories and introduces 28 more in the loaded feed, which includes the candidate's versions (`blast diff`, `--fail-on-new` for CI) |
+| Can my coding agent ask first? | per-repo output | 8-tool MCP server, read-only Cypher enforced by Relate (`check_blast_radius`, `fix_plan`, `shared_exposure`, ...) |
 | Can I ask something new? | JSON you post-process yourself | `blast query "MATCH ..."` on a plain `.rl` file |
 
 ### The Cypher Blast runs (`blast cypher` prints all of them)
@@ -61,7 +61,7 @@ Built for the Relate by Neo4j hackathon. No LLM, no API key, no server. The demo
 
 ## Use case
 
-Intended user: a developer (or a coding agent acting for one) who owns several projects across ecosystems. A scanner tells you "lodash 4.17.15 is vulnerable". It does not tell you that the same node is reached by three of your projects, that `decode-uri-component` hides five hops below `webpack-dev-server`, that the batch upgrade you were about to merge (axios 0.21 to 1.6, express, jsonwebtoken, lodash) introduces nearly twice as many new advisories as it resolves, or that two bumps (`express`, `lodash`) would potentially cover 41 exposures across three repos. Those are graph questions: shared nodes, diamonds, variable-length paths.
+Intended user: a developer (or a coding agent acting for one) who owns several projects across ecosystems. A per-project scanner tells you "lodash 4.17.15 is vulnerable" in each repo. Blast adds that the same node is reached by three of your projects, that `decode-uri-component` sits five hops below `webpack-dev-server`, that the batch upgrade you were about to merge (axios 0.21 to 1.6, express, jsonwebtoken, lodash) introduces nearly twice as many advisories as it resolves in the loaded feed, and that two bumps (`express`, `lodash`) would potentially cover 41 exposures across three repos. Those are graph questions: shared nodes, diamonds, variable-length paths.
 
 What connects to what:
 
@@ -89,7 +89,7 @@ blast check qs                    # before you change a dependency
 Rebuild the store from scratch, fully offline (lockfiles in `examples/`, advisories in `data/osv-snapshot.json`; `examples/candidates/` holds hypothetical lockfiles used only by `blast diff` and is not scanned):
 
 ```bash
-rm data/blast.rl && blast demo
+blast --db demo-rebuild.rl demo   # a fresh file; do not delete data/blast.rl, it is the committed store
 ```
 
 Point it at your own projects (reads `package-lock.json`, `uv.lock`, `poetry.lock`, `Cargo.lock`, pinned `requirements.txt`; directories are scanned recursively):
@@ -108,7 +108,7 @@ lodash@4.17.15                 5 advisories  shared by admin-portal, legacy-buil
 qs@6.7.0                       4 advisories  shared by admin-portal, webshop
 jsonwebtoken@8.5.1             3 advisories  shared by admin-portal, webshop
 serialize-javascript@3.0.0     3 advisories  shared by admin-portal, webshop
-...                                                (12 vulnerable versions shared in total)
+...                                                (12 vulnerable versions shared across the workspace)
 
 $ blast fix --limit 4
 208 exposures over 351 dependency paths. Greedy plan (heuristic, this snapshot):
@@ -124,7 +124,7 @@ $ blast why decode-uri-component
 legacy-build: legacy-build -> webpack-dev-server@3.11.0 -> http-proxy-middleware@0.19.1 -> micromatch@3.1.10 -> snapdragon@0.8.2 -> source-map-resolve@0.5.3 -> decode-uri-component@0.2.2
 
 $ blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json
-  introduced: 28   resolved: 15   unchanged: 13        # batch upgrade (axios 0.21 -> 1.6 dominates) trades old advisories for newer ones
+  introduced: 28   resolved: 15   unchanged: 13        # batch change (axios 0.21 -> 1.6 dominates) in the loaded feed
 ```
 
 The two-repo decision: `webshop` and `admin-portal` are separate projects that both pin `express@4.17.1` and `lodash@4.17.15`. A per-repo scanner reports each twice; Blast shows each as one graph node with several projects behind it, so steps 3 and 4 above are two candidate upgrades (express 26, lodash 15) that could together address 41 exposures across three repos, conditional on the new express release dropping the vulnerable children. In the Relate graph this is the `blast shared` query; nothing else is needed.
@@ -167,8 +167,8 @@ So the agent knows, before it edits `package-lock.json`, that the bump touches t
 ## Where the data lives
 
 - `data/blast.rl`: the persistent Relate store (committed). 
-- `data/osv-snapshot.json`: advisory feed used to build it (OSV.dev records for the packages in `examples/`; GHSA data is CC-BY-4.0, RUSTSEC CC0, PYSEC under OSV terms).
-- `examples/`: real lockfiles generated with `npm`, `uv`, `cargo` from deliberately old dependency pins (webshop, admin-portal, legacy-build, ml-api, cli-tool); lockfiles only, no application code. `examples/candidates/webshop-next` is the hypothetical upgraded webshop used by `blast diff`.
+- `data/osv-snapshot.json`: advisory feed used to build it (OSV.dev records for the packages in `examples/`: 224 GHSA, 1 PYSEC, 1 RUSTSEC). Licences, links and the changes Blast makes to the records are in [`data/NOTICE.md`](data/NOTICE.md): GHSA and PYSEC are CC-BY-4.0, RUSTSEC is CC0.
+- `examples/`: real lockfiles generated with `npm`, `uv`, `cargo` from deliberately old dependency pins (webshop, admin-portal, legacy-build, ml-api, cli-tool); lockfiles only, no application logic (the Cargo fixture has an empty `main`). `examples/candidates/webshop-next` is the hypothetical upgraded webshop used by `blast diff`.
 - `docs/shots/`: viewer screenshots; `docs/blast-demo.html`: prebuilt viewer.
 
 ## Tests
@@ -183,11 +183,11 @@ pip install -e '.[dev]' && pytest -q      # tests: parsers on real lockfiles, ve
 - Poetry edges link to every locked version of a dependency name (constraints are not evaluated); Cargo identity ignores the registry/git source. Chains deeper than 64 edges are not followed. Writes are not wrapped in one explicit transaction (one write session per command).
 - Advisories are matched by package version only, not by reachability of the vulnerable function, so "exposed" means "a vulnerable version is in the dependency graph".
 - The fix plan is a greedy heuristic, not an optimal or minimal set. Steps report `own` exposures (a released fix exists), `downstream` ones (they depend on the new release actually dropping the vulnerable child, which Blast does not verify) and `no fix available` ones (no released fix: upgrading that package cannot resolve them). Target versions are checked against every known advisory of the package, but only against advisories in the loaded feed; a newer advisory can reopen a version later.
-- `blast diff` uses the loaded advisory feed; a version that was never queried against OSV can hide advisories, and the command says so.
+- A diff sees only the loaded feed, and `blast diff` compares two lockfiles, not one upgrade: the sample candidate changes several packages at once, so it is not the plan's single bump. `blast why` returns one shortest chain per project and package, not every chain. `blast diff` uses the loaded advisory feed; a version that was never queried against OSV can hide advisories, and the command says so.
 - Relate is a single-process engine; Blast shares the file by open-per-call locking, which suits agent tool calls but not high-write workloads.
 
 ## AI and third-party disclosure
 
-Written with Claude Code (Claude) during the contest period; idea selection reviewed with Gemini. Third-party: `relate-db` (Relate, Apache-2.0), `mcp` Python SDK (MIT), OSV.dev advisory data. The project was started on 2026-11-29; no earlier code is reused. Relate name is used only to identify the product.
+Written with Claude Code (Claude) during the contest period; idea selection reviewed with Gemini. Third-party: `relate-db` (Relate, Apache-2.0), `mcp` Python SDK (MIT), advisory data from OSV.dev (GHSA, PYSEC, RUSTSEC; see `data/NOTICE.md`). The demo video's narration is synthesized with Kokoro-82M (Apache-2.0), run locally; the video is not part of the runtime. The project was started on 2026-11-29; no earlier code is reused. Relate name is used only to identify the product.
 
-MIT licensed, see `LICENSE`.
+The MIT licence (`LICENSE`) covers Blast's own code. The advisory data keeps its upstream licences (`data/NOTICE.md`).
