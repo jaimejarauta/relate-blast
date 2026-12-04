@@ -236,8 +236,9 @@ def parse_cargo(path: str, project: str) -> Lock:
 
 def parse_requirements(path: str, project: str) -> Lock:
     lock = Lock(project, "PyPI", path)
-    for line in open(path):
-        line = line.split("#", 1)[0].strip()
+    # pip-compile --generate-hashes puts each pin on a backslash-continued line followed by --hash options
+    for line in open(path).read().replace("\\\n", " ").splitlines():
+        line = re.sub(r"\s--hash=\S+", "", line.split("#", 1)[0]).strip()
         m = re.match(r"^([A-Za-z0-9_.\-]+)(?:\[[^\]]*\])?\s*==\s*([0-9][A-Za-z0-9_.+!\-]*)\s*(?:;.*)?$", line)
         if m:
             lock.direct[_add(lock, m.group(1), m.group(2))] = False
