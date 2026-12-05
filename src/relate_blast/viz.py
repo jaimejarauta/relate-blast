@@ -185,7 +185,7 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 <script>
 const D=__DATA__,NS='http://www.w3.org/2000/svg';
 const col=s=>s==='CRITICAL'?'var(--CRITICAL)':s==='HIGH'?'var(--HIGH)':(s==='MODERATE'||s==='MEDIUM')?'var(--MODERATE)':s==='LOW'?'var(--LOW)':'var(--neu)';
-const sevName=s=>({CRITICAL:'Critical',HIGH:'High',MODERATE:'Moderate',MEDIUM:'Moderate',LOW:'Low'})[s]||s;
+const sevName=s=>({CRITICAL:'Critical',HIGH:'High',MODERATE:'Moderate',MEDIUM:'Moderate',LOW:'Low'})[s]||esc(s);
 const badge=s=>`<span class="sev"><i style="background:${col(s)}"></i>${sevName(s)}</span>`;
 const short=id=>id.split(':').slice(-1)[0];
 const cut=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;

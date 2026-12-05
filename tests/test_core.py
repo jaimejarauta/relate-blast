@@ -1297,3 +1297,16 @@ def test_baseline_hash_covers_the_pyproject_beside_poetry_lock(tmp_path):
     (tmp_path / "app" / "pyproject.toml").write_text('[project]\nname = "x"\ndependencies = []\n')  # only the manifest changes
     v = gate.lockfile_verdict(s, "app", str(tmp_path / "copy" / "poetry.lock"))
     assert v["verdict"] == "inconclusive" and "not the one the graph was scanned from" in v["reason"]
+
+
+def test_feed_severity_cannot_inject_markup_into_the_viewer(tiny):
+    from relate_blast import viz
+    bad = "<img src=x onerror=alert(1)>"
+    recs = advisories.export_records(tiny)
+    recs[0]["severity"] = bad
+    advisories.load_records(tiny, recs, ["npm:c@1.1.0"])
+    assert advisories.export_records(tiny)[0]["severity"] == "UNKNOWN"
+    assert bad not in viz.build(tiny)
+    recs[0]["severity"] = "medium"
+    advisories.load_records(tiny, recs)
+    assert advisories.export_records(tiny)[0]["severity"] == "MODERATE"

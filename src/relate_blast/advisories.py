@@ -18,6 +18,12 @@ def sev_rank(s: str | None) -> int:
     return SEV_RANK.get((s or "UNKNOWN").upper(), 0)
 
 
+def norm_sev(s: str) -> str:
+    """A severity label from a feed becomes one of the fixed names (anything else is UNKNOWN); it ends up in HTML."""
+    s = s.strip().upper()
+    return "MODERATE" if s == "MEDIUM" else s if s in SEV_RANK else "UNKNOWN"
+
+
 def normalize(vuln: dict) -> list[dict]:
     """OSV vulnerability -> flat records, one per affected package."""
     if (vuln.get("database_specific") or {}).get("informational"):
@@ -124,6 +130,7 @@ def load_records(store: Store, records: list[dict], queried: list[str] | None = 
     for r in records:  # validate and normalise BEFORE touching the existing feed (writes autocommit)
         _check(r)
         key = f'{r["id"]}|{r["ecosystem"]}:{r["package"]}'
+        r = {**r, "severity": norm_sev(r["severity"])}
         m = merged.setdefault(key, {"id": r["id"], "key": key, "severity": r["severity"], "summary": r.get("summary") or "",
                                     "aliases": set(), "ranges": [], "versions": set(), "eco": r["ecosystem"], "pkg": r["package"]})
         # two rows with one key are one advisory on one package: union them, so stored ranges and AFFECTS edges agree
