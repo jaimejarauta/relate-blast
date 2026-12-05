@@ -320,7 +320,8 @@ def main(argv: list[str] | None = None) -> None:
     except (FileNotFoundError, ValueError) as e:
         sys.exit(f"blast: {e}")
     except urllib.error.URLError as e:
-        sys.exit(f"blast: cannot reach osv.dev ({e.reason}); try again online")
+        print(f"blast: cannot reach osv.dev ({e.reason}); try again online", file=sys.stderr)
+        sys.exit(2)  # incomplete check, same code as the other "could not fully check" exits
 
 
 if __name__ == "__main__":

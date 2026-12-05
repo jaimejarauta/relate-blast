@@ -1158,7 +1158,7 @@ def test_a_sync_with_zero_findings_is_a_loaded_feed_and_diff_sync_is_remembered(
     assert "No advisory feed" not in v["reason"] and "never checked" not in v["reason"]
 
 
-def test_offline_sync_is_one_line(tmp_path, monkeypatch):
+def test_offline_sync_is_one_line(tmp_path, monkeypatch, capsys):
     import urllib.error
     from relate_blast import cli
     def boom(t):
@@ -1168,4 +1168,20 @@ def test_offline_sync_is_one_line(tmp_path, monkeypatch):
     ingest.scan_paths(Store(db), [_reqs(tmp_path, "a", "pillow==10.0.0\n")], project="app")
     with pytest.raises(SystemExit) as e:
         cli.main(["--db", db, "advisories", "sync"])
-    assert "cannot reach osv.dev" in str(e.value)
+    assert e.value.code == 2 and "cannot reach osv.dev" in capsys.readouterr().err
+
+
+def test_offline_diff_sync_exits_2(tmp_path, monkeypatch):
+    import urllib.error
+    from relate_blast import cli
+    def boom(t):
+        raise urllib.error.URLError("no route")
+    db = str(tmp_path / "x.rl")
+    old, new = _reqs(tmp_path, "old", "pillow==10.0.0\n"), _reqs(tmp_path, "new", "pillow==10.1.0\n")
+    ingest.scan_paths(Store(db), [old], project="app")
+    monkeypatch.setattr(advisories, "fetch_osv", lambda t: [])
+    advisories.sync_osv(Store(db))
+    monkeypatch.setattr(advisories, "fetch_osv", boom)
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--sync"])
+    assert e.value.code == 2
