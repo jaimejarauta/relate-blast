@@ -1,16 +1,18 @@
-# Demo video script (target 1:40, hard limit 2:00)
+# Demo video script (v9, 1:38)
 
-Record a terminal (large font, dark theme) plus one browser tab. Screen share is allowed; narrate yourself (own voice, no music needed; if you add music it must be licensed). Upload to YouTube/Vimeo as public or unlisted, no login required. Rehearse once, speak about 140 words per minute (script below is about 280 words, trim if it runs over 2:00).
+Every scene is the real tool, nothing is mocked: real `blast` output in a large-font terminal page (highlight and zoom on the lines being spoken), the real `blast viz` page driven with real clicks, and the real MCP Inspector (`npx @modelcontextprotocol/inspector`) connected to `blast mcp --read-only`. Voice: Kokoro af_heart (`tools/narration_v9.py`). Music: "Blip Stream" by Kevin MacLeod, CC BY 4.0 (`docs/video/music/CREDITS.txt`; credit it in the video description), ducked under the voice. Captions in a tight box. Loudness -16 LUFS.
 
-| Time | On screen | Say |
+Rebuild: `uv run --with playwright python tools/make_video_v9.py [scene ...]` (voice first with `tools/tts_kokoro.py v9`; see the docstrings). Output `docs/video/blast-demo-v9.mp4`, `.srt`, `narration-v9.txt`.
+
+| Time | On screen (real) | Say |
 |---|---|---|
-| 0:00-0:12 | `blast shared` (webshop and admin-portal rows). Title card "Blast, built on Relate" over it. | "One decision, several repos. webshop and admin-portal are separate projects, but they pin the same express and lodash. A per-repo scanner reports each once per repo. Blast loads every lockfile into Relate, Neo4j's embedded graph database, so it is one node with both projects behind it." |
-| 0:12-0:30 | `blast fix --limit 4`, point at steps 3 and 4 | "Here is a greedy upgrade plan. Express and lodash each sit in several projects: two candidate bumps could address forty-one exposures across three repos, if the new express drops its old children." |
-| 0:30-0:45 | `blast stats` then `ls -la data/blast.rl` | "Five projects, three ecosystems, 765 package versions, 226 advisory records, all in this one 750 kilobyte Relate file. No server." |
-| 0:45-1:05 | `blast why decode-uri-component` | "And why am I exposed? This advisory is five hops below webpack-dev-server in legacy-build. That is a variable-length path query in Cypher, walked backwards from the advisory." |
-| 1:05-1:20 | `blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json` | "Before you merge: this batch upgrade resolves fifteen advisories but introduces twenty-eight more, per the loaded advisory feed. Axios 1.6 accounts for almost all of them. The same command can gate CI." |
-| 1:20-1:35 | Claude Code: ask "Before you bump qs, check its blast radius." The `check_blast_radius` tool call and answer. | "It also ships as an MCP server, so your coding agent checks the blast radius before it edits a lockfile. Read-only Cypher is enforced by Relate." |
-| 1:35-1:48 | `blast viz`, open HTML: vulnerable package in the centre, chains fanning out. Pick the `lodash@4.17.15` chip, then click `admin-portal` to light up its chain and show the candidate upgrade. | "And the blast radius itself: the vulnerable package in the centre, severity by colour, click a project to see the chain and a candidate upgrade. Offline, no keys." |
-| 1:48-1:55 | README quickstart on screen. | "Clone, pip install, blast shared. Thanks!" |
+| 0:00-0:15 | `blast shared`: lodash row, then all rows | Three of these five projects pin the same lodash; one Relate graph, each package a single node. |
+| 0:15-0:24 | `blast drill npm:braces` | Say braces is compromised tomorrow; the graph names every project and the exact chain. |
+| 0:24-0:31 | `blast fix --limit 4` | Candidate upgrades ranked by exposure they could clear. |
+| 0:31-0:39 | `blast why decode-uri-component` | Why a package is there, buried behind a dev server. |
+| 0:39-0:51 | `blast diff ... --fail-on-new, first 8 lines` | New lockfile vs old: clears some flaws, brings in more, almost all axios; can fail CI. |
+| 0:51-1:10 | `blast viz` full screen, zoomed: pick lodash, click admin-portal (chain and upgrade), then another package and project | Same graph as one offline page. |
+| 1:10-1:28 | MCP Inspector on `blast --db data/blast.rl mcp --read-only`: connect, 9 tools (no scan_lockfile), `check_blast_radius` on `lodash@4.17.15` | Read-only MCP server; the call an agent makes before touching a dependency. |
+| 1:28-1:38 | `blast shared` again plus the clone line | Free, open source, built on Relate. |
 
-Pre-flight: `blast --db demo-rebuild.rl demo` must reproduce the numbers above (208 exposures, steps 3 and 4 of `blast fix --limit 4` = express 26 and lodash 15, diff 36 introduced / 23 removed (affected-version findings), 765 packages, 226 advisories) (check them against the live output before recording and fix the narration if a count differs).
+Footage is produced at build time from the real commands, so it always matches the code. The narration avoids spoken numbers except "three of these five"; re-read it if the demo store changes.

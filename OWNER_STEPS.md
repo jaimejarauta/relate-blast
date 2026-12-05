@@ -2,7 +2,7 @@
 
 Deadline: Friday 2026-12-11 18:00 PST = Saturday 2026-12-12 03:00 Madrid. Aim to submit by Dec 9.
 
-State (2026-12-03): the repo is public on GitHub (`jaimejarauta/relate-blast`, topics `relate` and `relate-neo4j-hackathon`). The final video is `docs/video/blast-demo-v8.mp4` (1:28), approved and uploaded Unlisted: https://youtu.be/efcIhFDaz5E. Older cuts were deleted.
+State (2026-12-03): the repo is public on GitHub (`jaimejarauta/relate-blast`, topics `relate` and `relate-neo4j-hackathon`). The submitted video (v8, Unlisted: https://youtu.be/efcIhFDaz5E) scored 4.5-5/10 (too slide-based, too AI-made). Its replacement `docs/video/blast-demo-v9.mp4` (1:38, real terminal, viewer and MCP Inspector footage) waits for the owner's review before any upload; credit the music (docs/video/music/CREDITS.txt) in the description.
 
 1. Register on Devpost for the hackathon if you have not: https://relate.devpost.com/ , **Join hackathon**, accept the rules yourself.
 2. Re-read the live rules once: https://relate.devpost.com/rules (edited Nov 13, 24 and 27). AI use is already described in `docs/DEVPOST_SUBMISSION.md`.
