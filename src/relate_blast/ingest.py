@@ -134,8 +134,12 @@ def _keep_other_lockfiles(db, locks: list[Lock]) -> None:
 
 
 def _sha(path: str) -> str:
-    """Hash of the lockfile and, for requirements.txt, of every file it includes with -r or -c."""
-    files = requirement_files(path) if os.path.basename(path) == "requirements.txt" else [path]
+    """Hash of the lockfile and of every other file its parser reads: -r and -c files, or the pyproject.toml beside poetry.lock."""
+    base = os.path.basename(path)
+    files = requirement_files(path) if base == "requirements.txt" else [path]
+    if base == "poetry.lock":
+        pyproj = os.path.join(os.path.dirname(path), "pyproject.toml")
+        files += [pyproj] if os.path.exists(pyproj) else []
     h = hashlib.sha256()
     try:
         for i, f in enumerate(files):

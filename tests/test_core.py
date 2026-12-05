@@ -1270,3 +1270,30 @@ def test_uv_pin_moved_to_another_platform_branch_is_inconclusive(tmp_path):
     with pytest.raises(SystemExit) as e:
         cli.main(["--db", db, "diff", *paths, "--fail-on-new"])
     assert e.value.code == 2
+
+
+def test_pin_made_linux_only_is_not_both_resolved_and_unchanged(tmp_path):
+    from relate_blast import gate
+    s = Store(_asked_feed(tmp_path, ["PyPI:pillow@9.5.0"]))
+    recs = advisories.export_records(s)
+    old = _reqs(tmp_path, "old", "pillow==9.5.0\n")
+    new = _reqs(tmp_path, "new", 'pillow==9.5.0 ; sys_platform == "linux"\n')
+    _, _, introduced, resolved, steady = gate.compare(recs, old, new)
+    assert (len(introduced), len(resolved), steady) == (0, 0, 1)  # Linux still has it
+    _, _, introduced, resolved, steady = gate.compare(recs, old, new, platform="darwin")
+    assert (len(introduced), len(resolved), steady) == (0, 1, 0)  # a single target really loses it
+
+
+def test_baseline_hash_covers_the_pyproject_beside_poetry_lock(tmp_path):
+    from relate_blast import gate
+    s = Store(_asked_feed(tmp_path, ["PyPI:pillow@10.0.0"]))
+    lock = '[[package]]\nname = "pillow"\nversion = "10.0.0"\n'
+    for d in ("app", "copy"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "poetry.lock").write_text(lock)
+        (tmp_path / d / "pyproject.toml").write_text('[project]\nname = "x"\ndependencies = ["pillow"]\n')
+    ingest.scan_paths(s, [str(tmp_path / "app" / "poetry.lock")], project="app")
+    assert gate.lockfile_verdict(s, "app", str(tmp_path / "copy" / "poetry.lock"))["verdict"] == "pass"
+    (tmp_path / "app" / "pyproject.toml").write_text('[project]\nname = "x"\ndependencies = []\n')  # only the manifest changes
+    v = gate.lockfile_verdict(s, "app", str(tmp_path / "copy" / "poetry.lock"))
+    assert v["verdict"] == "inconclusive" and "not the one the graph was scanned from" in v["reason"]

@@ -25,13 +25,15 @@ def compare(recs: list[dict], old_path: str, new_path: str, python: str | None =
     pfs = [platform] if platform or not re.search(r"sys_platform|platform_system|os_name", text) else list(_PLATFORMS)
     if len(pys) * len(pfs) == 1:
         return _compare_once(recs, old, new)
-    runs = [_compare_once(recs, *(parse_lockfile(p, n, py, pf) for p, n in ((old_path, "before"), (new_path, "after"))))
+    runs = [_run(recs, *(parse_lockfile(p, n, py, pf) for p, n in ((old_path, "before"), (new_path, "after"))))
             for py in pys for pf in pfs]
     key = lambda r: (r["advisory"], r["package"].split("#")[0])
     introduced = {key(r): r for run in runs for r in run[2]}
-    # a finding is resolved if some target loses it and no target gains it; unchanged if some target keeps it
-    resolved = {key(r): r for run in runs for r in run[3] if key(r) not in introduced}
-    return old, new, list(introduced.values()), list(resolved.values()), max(run[4] for run in runs)
+    # resolved only if no target still has it after the change: a pin made Linux-only is not resolved for Linux
+    still = {k for run in runs for k in run[5]}
+    resolved = {key(r): r for run in runs for r in run[3] if key(r) not in introduced and key(r) not in still}
+    unchanged = {k for run in runs for k in run[4]} - introduced.keys()
+    return old, new, list(introduced.values()), list(resolved.values()), len(unchanged)
 
 
 def open_axis_change(old: Lock, new: Lock) -> str | None:
@@ -54,14 +56,20 @@ def uncovered(store: Store, lock: Lock) -> list[str]:
 
 
 def _compare_once(recs: list[dict], old: Lock, new: Lock) -> tuple[Lock, Lock, list, list, int]:
+    o, n, introduced, resolved, steady, _ = _run(recs, old, new)
+    return o, n, introduced, resolved, len(steady)
+
+
+def _run(recs: list[dict], old: Lock, new: Lock) -> tuple[Lock, Lock, list, list, set, set]:
+    """One target: (old, new, introduced rows, resolved rows, keys in both, keys after)."""
     mem = Store(":memory:")
     ingest.ingest(mem, [old, new])
     advisories.load_records(mem, recs)
     rows = analysis.summarize(analysis.exposure(mem))
-    introduced, resolved, steady = analysis.diff_rows(
-        [r for r in rows if r["project"] == "before"], [r for r in rows if r["project"] == "after"]
-    )
-    return old, new, introduced, resolved, steady
+    before, after = ([r for r in rows if r["project"] == p] for p in ("before", "after"))
+    introduced, resolved, _ = analysis.diff_rows(before, after)
+    k = lambda rs: {(r["advisory"], r["package"].split("#")[0]) for r in rs}
+    return old, new, introduced, resolved, k(before) & k(after), k(after)
 
 
 def _worst(rows: list[dict]) -> str:
