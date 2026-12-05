@@ -1310,3 +1310,14 @@ def test_feed_severity_cannot_inject_markup_into_the_viewer(tiny):
     recs[0]["severity"] = "medium"
     advisories.load_records(tiny, recs)
     assert advisories.export_records(tiny)[0]["severity"] == "MODERATE"
+
+
+def test_viewer_totals_count_every_chain_not_only_the_drawn_ones():
+    from relate_blast import viz
+    mk = lambda proj, chain: {"project": proj, "advisory": "A", "severity": "HIGH", "summary": "s", "fixed": "2", "package": "npm:v@1", "chain": chain}
+    rows = [mk("a", [f"npm:m{i}@1", "npm:v@1"]) for i in range(viz.MAX_FOCUS_PATHS + 5)]  # many short chains from one project
+    rows.append(mk("a", ["npm:v@1"]))  # a is also a direct user of v
+    rows.append(mk("z", ["npm:x@1", "npm:y@1", "npm:z@1", "npm:v@1"]))  # one long chain from another, past the drawing cap
+    f = viz.focus_data(rows)[0]
+    assert len(f["paths"]) == viz.MAX_FOCUS_PATHS and f["total_paths"] == viz.MAX_FOCUS_PATHS + 7
+    assert (f["n_projects"], f["n_direct"]) == (2, 1)

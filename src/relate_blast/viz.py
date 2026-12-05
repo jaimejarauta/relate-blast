@@ -74,6 +74,8 @@ def focus_data(rows: list[dict], index: dict | None = None) -> list[dict]:
                 "edges": sorted({(p[i], p[i + 1]) for p in paths for i in range(len(p) - 1)}),
                 "paths": [list(p) for p in paths],
                 "total_paths": len(all_paths),
+                "n_projects": len(by_proj),  # counted over every chain, not only the drawn ones
+                "n_direct": sum(1 for ps in by_proj.values() if any(len(q) == 2 for q in ps)),
                 "projects": projects,
                 "gates": gates,
             }
@@ -164,6 +166,7 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 <div class="chips" id="chips" role="group" aria-label="Packages with known flaws"></div>
 <div class="gwrap"><svg id="g" role="img" aria-label="Blast radius graph: the vulnerable package in the middle, dependency chains running out to your projects"></svg></div></section>
 <section id="v2" role="tabpanel" aria-labelledby="t2" class="hidden"><h2>Every chain, side by side</h2>
+<p class="lede" id="cols-note"></p>
 <p class="lede">Your projects on the left, the packages they install directly next, then the packages further down. Click a name to see only its chains.</p>
 <div class="gwrap"><svg id="g2" role="img" aria-label="All chains from projects to packages with known flaws, in columns"></svg></div></section>
 <section id="v3" role="tabpanel" aria-labelledby="t3" class="hidden"><h2>If this package were compromised tomorrow, who is affected?</h2>
@@ -248,7 +251,7 @@ function drawFocus(i){
     else label(gg,x,y,n,n.project?n.id:short(n.id),full,labels);
     wire(gg,full,()=>pick(n.id));nodes[n.id]={n,gg}});
   spread(labels);cur._ui={edges,nodes};
-  const nd=f.projects.filter(p=>f.paths.some(q=>q[0]===p&&q.length===2)).length,np=f.projects.length;
+  const nd=f.n_direct,np=f.n_projects;
   a1.innerHTML=`<b>${esc(f.label)}</b> reaches <b>${np} of ${D.nproj}</b> ${plural(D.nproj,'project','projects')}`+(nd===0?', all through other packages.':nd===np?`, ${np===1?'directly':'all directly'}.`:`: ${nd} directly, ${np-nd} through other packages.`)+
     ` Worst flaw: ${badge(f.worst)}`;
   const first=f.nodes.find(n=>n.id===H.get('sel'))?H.get('sel'):null;
@@ -274,7 +277,7 @@ function setHL(pathsOn){
 }
 function summary(){
   setHL([]);const f=cur,na=f.advisories.length;dt.textContent='About '+f.label;
-  detail.innerHTML=`<p>${na} known ${plural(na,'flaw','flaws')} on this package. They reach your projects along ${f.total_paths} ${plural(f.total_paths,'chain','chains')}.</p>
+  detail.innerHTML=`<p>${na} known ${plural(na,'flaw','flaws')} on this package. They reach your projects along ${f.total_paths} ${plural(f.total_paths,'chain','chains')}${f.paths.length<f.total_paths?` (the picture draws the shortest ${f.paths.length})`:''}.</p>
   <p>${f.fix_to?`Upgrading to <b>${esc(f.name)} ${esc(f.fix_to)}</b> addresses all of them${f.reopened_by&&f.reopened_by.length?' (a flaw returns in lower versions: '+f.reopened_by.map(esc).join(', ')+')':''}.`:'No safe version is known. One flaw has no fix yet, or a fix brings back an older flaw.'}</p>
   <ul>`+f.advisories.slice(0,6).map(a=>`<li>${badge(a.severity)} <code>${esc(a.id)}</code><br><span class="mut">${esc((a.summary||'').length>90?(a.summary||'').slice(0,88).replace(/\s+\S*$/,'')+'…':(a.summary||''))}</span></li>`).join('')+(na>6?`<li class="mut">and ${na-6} more</li>`:'')+'</ul><p class="mut">Click a project or a package in the picture to see one chain and a way to cut it.</p>';
 }
@@ -293,6 +296,7 @@ function pick(id){
 const chips=document.getElementById('chips');
 D.focus.forEach((f,i)=>{const b=document.createElement('button');b.className='chip';b.setAttribute('aria-pressed','false');b.innerHTML=`${esc(f.label)}<small>${sevName(f.worst)}</small>`;b.onclick=()=>{H.delete('sel');drawFocus(i)};chips.appendChild(b)});
 /* ---------- all chains (columns) ---------- */
+document.getElementById('cols-note').textContent=D.shown_paths<D.total_paths?`This page draws ${D.shown_paths} of ${D.total_paths} chains (the most severe first), to stay readable. The command line lists all of them.`:'';
 (function(){const svg=document.getElementById('g2'),cols={};D.nodes.forEach(n=>{(cols[n.col]=cols[n.col]||[]).push(n)});
  const nc=Math.max(...Object.keys(cols).map(Number))+1,CW=230,RH=26,PAD=20,TOP=44,rows=Math.max(...Object.values(cols).map(c=>c.length));
  const W=PAD*2+CW*nc,Hh=TOP+PAD+RH*rows;svg.setAttribute('viewBox',`0 0 ${W} ${Hh}`);svg.style.cssText=`width:${W}px;max-width:none;height:${Hh}px`; /* natural size: the wrapper scrolls sideways */
@@ -417,7 +421,8 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
     drills = drill_data(store)
     data_nproj = drills[0]["of"] if drills else len({r["project"] for r in rows})
     data = {
-        **{k: cols[k] for k in ("nodes", "edges", "paths")},
+        **{k: cols[k] for k in ("nodes", "edges", "paths", "total_paths")},
+        "shown_paths": len(cols["paths"]),
         "plan": plan,
         "uncovered": full_plan["uncovered"],
         "n_steps": len(full_plan["steps"]),
