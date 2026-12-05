@@ -1,4 +1,6 @@
-# Pitch notes for the v3 demo video
+# Pitch notes for the demo video (history v3 to v7)
+
+The final cut is `blast-demo-v8.mp4`, script `tools/narration_v8.py`. The sections below record how v3 to v7 were reasoned.
 
 Why v3 exists: the owner found v2 hard to follow (terminal walls, large subtitles over the content, a background tone).
 These notes record what was looked up, the techniques chosen and the storyboard that `tools/make_video_v3.py` builds.
