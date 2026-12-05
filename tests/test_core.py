@@ -1346,3 +1346,32 @@ def test_short_osv_batch_answer_is_refused(monkeypatch):
     monkeypatch.setattr(advisories, "_post", lambda url, body: {})
     with pytest.raises(ValueError):
         advisories.fetch_osv([("PyPI", "a", "1.0")])
+
+
+def test_pypi_lookups_ignore_case_and_separators(tmp_path):
+    from relate_blast import reach
+    s = Store(":memory:")
+    ingest.scan_paths(s, [_reqs(tmp_path, "a", "PyYAML==5.3\n")], project="app")
+    assert analysis.why(s, "pyyaml")[0]["package"] == "PyPI:PyYAML@5.3"
+    assert analysis.why(s, "PyYAML")[0]["project"] == "app"
+    assert reach.drill(s, "pyyaml")["found"]
+    assert analysis.blast_radius(s, "py-yaml")["found"] is False  # a different name stays different
+    assert analysis.blast_radius(s, "PYYAML@5.3")["found"]
+
+
+def test_scan_refuses_a_missing_path_and_reports_unpinned_lines(tmp_path, capsys):
+    from relate_blast import cli
+    db = str(tmp_path / "x.rl")
+    req = _reqs(tmp_path, "a", "pillow==10.0.0\nrequests>=2\n")
+    with pytest.raises(FileNotFoundError, match="no such path"):
+        ingest.scan_paths(Store(db), [req, str(tmp_path / "typo")])
+    cli.main(["--db", db, "scan", req, "--name", "app"])
+    assert "no exact pin" in capsys.readouterr().err
+
+
+def test_read_only_mcp_does_not_create_a_missing_store(tmp_path):
+    from relate_blast import mcp_server
+    path = str(tmp_path / "nope" / "x.rl")
+    with pytest.raises(FileNotFoundError):
+        mcp_server.make_server(path, read_only=True)
+    assert not os.path.exists(path)

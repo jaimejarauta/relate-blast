@@ -30,6 +30,8 @@ def _plain(v):
 
 def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
     """``read_only`` leaves out scan_lockfile, the one tool that changes the store."""
+    if read_only and db_path != ":memory:" and not os.path.exists(db_path):
+        raise FileNotFoundError(f"read-only store {db_path} does not exist; scan a project first or point --db at the bundled data/blast.rl")
     store = Store(db_path)
     mcp = FastMCP("relate-blast")
 

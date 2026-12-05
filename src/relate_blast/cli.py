@@ -44,6 +44,8 @@ def cmd_scan(a, store):
     r = ingest.scan_paths(store, a.paths, a.name, a.python, a.platform)
     for msg in r["skipped"]:
         print(f"skipped: {clean(msg)}", file=sys.stderr)
+    if r["unpinned"]:
+        print(f"warning: {len(r['unpinned'])} requirement line(s) have no exact pin and are not in the graph, e.g. {clean(r['unpinned'][0])!r}", file=sys.stderr)
     if r["projects"]:
         print(f"scanned {clean(', '.join(r['projects']))}: {r['packages']} packages, {r['edges']} dependency edges, {r['affects']} advisory matches")
 

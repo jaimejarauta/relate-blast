@@ -30,18 +30,18 @@ RETURN pr.name AS project, a.id AS advisory, a.severity AS severity, a.summary A
 
 WHY_CYPHER = f"""
 MATCH (v:Package)<-[dr:DIRECT]-(pr:Project)
-WHERE v.name = $name AND ($ver = '' OR v.version = $ver) AND ($project IS NULL OR pr.name = $project)
+WHERE v.name IN $names AND ($ver = '' OR v.version = $ver) AND ($project IS NULL OR pr.name = $project)
 RETURN pr.name AS project, v.id AS package, [pr.name, v.id] AS chain
 UNION ALL
 MATCH (v:Package)<-[e:DEPENDS_ON]-(w:Package)
-WHERE v.name = $name AND ($ver = '' OR v.version = $ver)
+WHERE v.name IN $names AND ($ver = '' OR v.version = $ver)
 MATCH path = (w)<-[:DEPENDS_ON*0..{MAX_DEPTH - 1} {{project: e.project}}]-(d:Package)<-[:DIRECT]-(pr:Project {{name: e.project}})
 WHERE $project IS NULL OR pr.name = $project
 RETURN pr.name AS project, v.id AS package, [n IN reverse(nodes(path)) | coalesce(n.id, n.name)] + [v.id] AS chain
 """
 
 CHECK_CYPHER = """
-MATCH (v:Package) WHERE v.name = $name AND ($ver = '' OR v.version = $ver) AND ($eco IS NULL OR v.ecosystem = $eco)
+MATCH (v:Package) WHERE v.name IN $names AND ($ver = '' OR v.version = $ver) AND ($eco IS NULL OR v.ecosystem = $eco)
 OPTIONAL MATCH (a:Advisory)-[x:AFFECTS]->(v)
 RETURN v.id AS id, v.ecosystem AS ecosystem, v.version AS version,
        collect(CASE WHEN a IS NULL THEN NULL ELSE {id: a.id, severity: a.severity, summary: a.summary, fixed: x.fixed} END) AS advisories
@@ -53,6 +53,16 @@ MATCH (v:Package {{id: $id}})<-[e:DEPENDS_ON]-(w:Package)
 MATCH (w)<-[:DEPENDS_ON*0..{MAX_DEPTH - 1} {{project: e.project}}]-(u:Package)
 RETURN count(DISTINCT u) AS n
 """
+
+
+def same_name(eco: str, stored: str, asked: str) -> bool:
+    """A lookup name matches a stored one exactly, or (PyPI only) after PEP 503 normalisation: PyYAML finds pyyaml."""
+    return stored == asked or (eco == "PyPI" and _canon(eco, stored) == _canon(eco, asked))
+
+
+def stored_names(store: Store, name: str) -> list[str]:
+    rows = store.run("MATCH (v:Package) RETURN DISTINCT v.ecosystem AS e, v.name AS n")
+    return sorted({r["n"] for r in rows if same_name(r["e"], r["n"], name)}) or [name]
 
 
 def split_spec(spec: str) -> tuple[str, str]:
@@ -246,7 +256,7 @@ def why(store: Store, package: str, project: str | None = None) -> list[dict]:
 
 
 def _why_reverse(store: Store, name: str, ver: str, project: str | None) -> list[dict]:
-    rows = store.run(WHY_CYPHER, {"name": name, "ver": ver.split("#")[0], "project": project})
+    rows = store.run(WHY_CYPHER, {"names": stored_names(store, name), "ver": ver.split("#")[0], "project": project})
     if "#" in ver:  # a disambiguated npm copy: name@1.0.0#1
         rows = [r for r in rows if r["package"].endswith("@" + ver)]
     return [{"project": r["project"], "package": r["package"], "chain": r["chain"]} for r in rows]
@@ -256,7 +266,7 @@ def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> di
     """Pre-change check: what does ``name[@version]`` expose, and who depends on it?"""
     name, ver = split_spec(package)
     with store.snapshot():
-        pk = store.run(CHECK_CYPHER, {"name": name, "ver": ver.split("#")[0], "eco": ecosystem})
+        pk = store.run(CHECK_CYPHER, {"names": stored_names(store, name), "ver": ver.split("#")[0], "eco": ecosystem})
         if "#" in ver:
             pk = [p for p in pk if p["id"].endswith("@" + ver)]
         index = advisory_index(store)

@@ -95,7 +95,7 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
     with store.session(write=True) as db:
         skipped = _disambiguate(db, locks)
         if not locks:  # everything was skipped: nothing to write, prune or relink
-            return {"projects": [], "packages": 0, "edges": 0, "affects": 0, "skipped": skipped}
+            return {"projects": [], "packages": 0, "edges": 0, "affects": 0, "skipped": skipped, "unpinned": []}
         _keep_other_lockfiles(db, locks)
         with transaction(db):  # a failure part-way leaves the graph as it was
             n_aff = _write(db, locks)
@@ -105,6 +105,7 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
         "edges": sum(len(lk.edges) for lk in locks),
         "affects": n_aff,
         "skipped": skipped,
+        "unpinned": [f"{_key(lk.lockfile)}: {line}" for lk in locks for line in lk.skipped],  # requirement lines with no exact pin: in no graph
     }
 
 
@@ -217,6 +218,9 @@ def _prune(db) -> None:
 
 
 def scan_paths(store: Store, paths: list[str], project: str | None = None, python: str | None = None, platform: str | None = None) -> dict:
+    missing = [p for p in paths if not os.path.exists(p)]
+    if missing:  # another path finding a lockfile must not hide a typo
+        raise FileNotFoundError("no such path: " + ", ".join(missing))
     files = [f for p in paths for f in find_lockfiles(p)]
     if not files:
         raise FileNotFoundError("no supported lockfile found in: " + ", ".join(paths))
