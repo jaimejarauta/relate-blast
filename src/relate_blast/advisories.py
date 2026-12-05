@@ -167,7 +167,7 @@ def _edges(advs: list[dict], pkgs: list[dict]) -> list[dict]:
     edges = []
     for a in advs:
         for p in by_key.get((a["eco"], _canon(a["eco"], a["pkg"])), []):
-            fixed = in_ranges(p["version"], json.loads(a["ranges"]), json.loads(a["versions"]))
+            fixed = in_ranges(p["version"], json.loads(a["ranges"]), json.loads(a["versions"]), a["eco"])
             if fixed is not None:
                 edges.append({"a": a["key"], "p": p["id"], "fixed": fixed})
     return edges

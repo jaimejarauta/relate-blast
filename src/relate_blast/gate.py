@@ -39,10 +39,12 @@ def open_axis_change(old: Lock, new: Lock) -> str | None:
 
     If those markers differ between the two files, a pin may have moved to a target the diff did not look at.
     """
+    if old.unsupported or new.unsupported:
+        return f"{old.unsupported or new.unsupported}, so the diff cannot see every dependency."
     if old.axis_markers == new.axis_markers:
         return None
-    return ("a marker that depends on the CPU architecture or the Python patch version changed, and the diff cannot tell those targets apart. "
-            "Give the full Python version, like --python 3.12.4, and check the change by hand for the CPU.")
+    return ("a marker that depends on the CPU, the Python patch version, the Python implementation or a platform-specific branch changed, "
+            "and the diff cannot tell those targets apart. Check the change by hand for those targets.")
 
 
 def uncovered(store: Store, lock: Lock) -> list[str]:
@@ -129,7 +131,7 @@ def bump_verdict(store: Store, project: str, spec: str) -> dict:
         return {"verdict": "inconclusive", "reason": f"{name} is not a dependency of {project}, or it is ambiguous; add the ecosystem, like npm:{name}@{ver}."}
     eco = ecos.pop()
     hits = [r for r in advisories.export_records(store) if r["ecosystem"] == eco and analysis._canon(eco, r["package"]) == analysis._canon(eco, name)
-            and in_ranges(ver, r["ranges"], r["versions"]) is not None]
+            and in_ranges(ver, r["ranges"], r["versions"], eco) is not None]
     if hits:
         worst = max(hits, key=lambda r: advisories.sev_rank(r["severity"]))
         return {"verdict": "fail", "project": project, "advisories": [r["id"] for r in hits][:10],

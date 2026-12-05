@@ -1185,3 +1185,88 @@ def test_offline_diff_sync_exits_2(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as e:
         cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--sync"])
     assert e.value.code == 2
+
+
+def test_pypi_versions_use_pep440_order():
+    assert versions.cmp("1.0.dev1", "1.0a1", "PyPI") < 0
+    assert versions.cmp("1.0-1", "1.0", "PyPI") > 0  # post-release
+    rng = [{"introduced": "0", "fixed": "1.0"}]
+    assert versions.in_ranges("1.0-1", rng, [], "PyPI") is None  # the post-release is already past the fix
+    assert versions.in_ranges("1.0.dev1", rng, [], "PyPI") == "1.0"
+    assert versions.cmp("1.0.0-1", "1.0.0", "npm") < 0  # semver: a numeric tail is a pre-release
+
+
+def test_shared_deep_chains_stay_fast_across_many_projects():
+    """Several projects sharing one diamond-rich chain must not blow up the path queries (5 projects took seconds)."""
+    import time
+    from relate_blast.parsers import Lock, pid
+    s = Store(":memory:")
+    locks = []
+    for k in range(6):
+        lk = Lock(f"p{k}", "npm", f"x{k}/package-lock.json")
+        ids = [pid("npm", f"n{i}", "1.0.0") for i in range(8)]
+        lk.packages.update({i: (i.split(":")[1].split("@")[0], "1.0.0") for i in ids})
+        for i in range(7):
+            lk.edges.add((ids[i], ids[i + 1]))
+            if i + 2 < 8:
+                lk.edges.add((ids[i], ids[i + 2]))
+        lk.direct = {ids[0]: False}
+        locks.append(lk)
+    ingest.ingest(s, locks)
+    advisories.load_records(s, [{"id": "A", "aliases": [], "ecosystem": "npm", "package": "n7", "severity": "HIGH", "summary": "x",
+                                 "ranges": [{"introduced": "0", "fixed": "2"}], "versions": []}])
+    t = time.time()
+    assert len(analysis.summarize(analysis.exposure(s))) == 6
+    assert len(analysis.why(s, "n7")) == 6
+    assert analysis.shared_exposure(s)[0]["projects"] == [f"p{k}" for k in range(6)]
+    assert analysis.blast_radius(s, "n7@1.0.0")["results"][0]["transitive_dependents"] == 7
+    assert time.time() - t < 2
+
+
+def test_npm_workspace_lockfile_is_inconclusive_not_clean(tmp_path):
+    from relate_blast import cli
+    db = str(tmp_path / "feed.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-test-lodash", "aliases": [], "ecosystem": "npm", "package": "lodash", "severity": "HIGH",
+                                         "summary": "bad", "ranges": [{"introduced": "0", "fixed": "5"}], "versions": []}],
+                            ["npm:lodash@4.17.15", "npm:lodash@4.17.0"])
+    ws = {"lockfileVersion": 3, "packages": {
+        "": {"name": "root", "workspaces": ["packages/*"]},
+        "node_modules/app": {"resolved": "packages/app", "link": True},
+        "packages/app": {"name": "app", "version": "1.0.0", "dependencies": {"lodash": "4.17.15"}},
+        "node_modules/lodash": {"version": "4.17.15"}}}
+    paths = []
+    for d in ("old", "new"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "package-lock.json").write_text(json.dumps(ws))
+        paths.append(str(tmp_path / d / "package-lock.json"))
+    assert parse_lockfile(paths[0]).unsupported
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", *paths, "--fail-on-new"])
+    assert e.value.code == 2
+
+
+def test_diff_is_inconclusive_when_the_marker_depends_on_the_host_python(tmp_path):
+    from relate_blast import cli
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    old = _reqs(tmp_path, "old", 'pillow==9.5.0 ; implementation_name == "cpython"\n')
+    new = _reqs(tmp_path, "new", 'pillow==9.5.0 ; implementation_name == "pypy"\n')
+    assert parse_lockfile(new, "n", "3.12", "linux").packages  # counted as possible, whatever this machine runs
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--platform", "linux", "--python", "3.12"])
+    assert e.value.code == 2
+
+
+def test_uv_pin_moved_to_another_platform_branch_is_inconclusive(tmp_path):
+    from relate_blast import cli
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0", "PyPI:lib@1.0"])
+    lock = ('version = 1\n[[package]]\nname = "app"\nversion = "0.1"\nsource = {{ virtual = "." }}\ndependencies = [{{ name = "lib" }}]\n'
+            '[[package]]\nname = "lib"\nversion = "1.0"\nsource = {{ registry = "x" }}\ndependencies = [{{ name = "pillow", marker = "{}" }}]\n'
+            '[[package]]\nname = "pillow"\nversion = "9.5.0"\nsource = {{ registry = "x" }}\n')
+    paths = []
+    for d, mk in (("old", "sys_platform == 'win32'"), ("new", "sys_platform == 'linux'")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "uv.lock").write_text(lock.format(mk))
+        paths.append(str(tmp_path / d / "uv.lock"))
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", *paths, "--fail-on-new"])
+    assert e.value.code == 2

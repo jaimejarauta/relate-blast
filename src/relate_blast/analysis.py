@@ -10,22 +10,34 @@ from .versions import cmp, in_ranges, vkey
 
 MAX_DEPTH = 64  # dependency chains deeper than this are not followed
 
-# Walk from the advisory outwards: selective start, so no blind expansion of the whole DAG.
+# Walk from the advisory outwards: selective start, so no blind expansion of the whole DAG. The first hop below the
+# vulnerable package fixes the project, and every further hop must carry that project's name, so a chain shared by
+# several projects is walked once per project and not once per combination of projects.
 EXPOSURE_CYPHER = f"""
-MATCH path = (a:Advisory)-[x:AFFECTS]->(v:Package)<-[:DEPENDS_ON*0..{MAX_DEPTH}]-(d:Package)<-[dr:DIRECT]-(pr:Project)
-WHERE ($project IS NULL OR pr.name = $project)
-  AND all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name)
+MATCH (a:Advisory)-[x:AFFECTS]->(v:Package)<-[dr:DIRECT]-(pr:Project)
+WHERE $project IS NULL OR pr.name = $project
+RETURN pr.name AS project, a.id AS advisory, a.severity AS severity, a.summary AS summary,
+       x.fixed AS fixed, v.id AS package, dr.dev AS dev, [pr.name, v.id, a.id] AS chain
+UNION ALL
+MATCH (a:Advisory)-[x:AFFECTS]->(v:Package)<-[e:DEPENDS_ON]-(w:Package)
+MATCH path = (w)<-[:DEPENDS_ON*0..{MAX_DEPTH - 1} {{project: e.project}}]-(d:Package)<-[dr:DIRECT]-(pr:Project {{name: e.project}})
+WHERE $project IS NULL OR pr.name = $project
 RETURN pr.name AS project, a.id AS advisory, a.severity AS severity, a.summary AS summary,
        x.fixed AS fixed, v.id AS package, dr.dev AS dev,
-       [n IN nodes(path) | coalesce(n.id, n.name)] AS rev_chain
+       [n IN reverse(nodes(path)) | coalesce(n.id, n.name)] + [v.id, a.id] AS chain
 """
 
 
 WHY_CYPHER = f"""
-MATCH path = (v:Package)<-[:DEPENDS_ON*0..{MAX_DEPTH}]-(d:Package)<-[:DIRECT]-(pr:Project)
+MATCH (v:Package)<-[dr:DIRECT]-(pr:Project)
 WHERE v.name = $name AND ($ver = '' OR v.version = $ver) AND ($project IS NULL OR pr.name = $project)
-  AND all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name)
-RETURN pr.name AS project, v.id AS package, [n IN nodes(path) | coalesce(n.id, n.name)] AS rev
+RETURN pr.name AS project, v.id AS package, [pr.name, v.id] AS chain
+UNION ALL
+MATCH (v:Package)<-[e:DEPENDS_ON]-(w:Package)
+WHERE v.name = $name AND ($ver = '' OR v.version = $ver)
+MATCH path = (w)<-[:DEPENDS_ON*0..{MAX_DEPTH - 1} {{project: e.project}}]-(d:Package)<-[:DIRECT]-(pr:Project {{name: e.project}})
+WHERE $project IS NULL OR pr.name = $project
+RETURN pr.name AS project, v.id AS package, [n IN reverse(nodes(path)) | coalesce(n.id, n.name)] + [v.id] AS chain
 """
 
 CHECK_CYPHER = """
@@ -37,8 +49,8 @@ ORDER BY id
 """
 
 DEPENDENTS_CYPHER = f"""
-MATCH path = (v:Package {{id: $id}})<-[:DEPENDS_ON*1..{MAX_DEPTH}]-(u:Package)
-WHERE all(r IN relationships(path) WHERE r.project = relationships(path)[0].project)
+MATCH (v:Package {{id: $id}})<-[e:DEPENDS_ON]-(w:Package)
+MATCH (w)<-[:DEPENDS_ON*0..{MAX_DEPTH - 1} {{project: e.project}}]-(u:Package)
 RETURN count(DISTINCT u) AS n
 """
 
@@ -56,7 +68,7 @@ def exposure(store: Store, project: str | None = None, min_severity: str | None 
     for r in rows:
         if sev_rank(r["severity"]) < floor:
             continue
-        chain = list(reversed(r["rev_chain"]))  # [project, direct, ..., vulnerable package, advisory]
+        chain = r["chain"]  # [project, direct, ..., vulnerable package, advisory]
         out.append(
             {
                 "project": r["project"],
@@ -114,10 +126,10 @@ def safe_version(index: dict, pkg_id: str, start: str) -> tuple[str | None, list
     name = rest.rsplit("@", 1)[0]
     advs = index.get((eco, _canon(eco, name)), [])
     # candidates: the start version, then every advisory-reported fixed version above it, ascending
-    cands = sorted({start, *(r["fixed"] for a in advs for r in a["ranges"] if r.get("fixed") and cmp(r["fixed"], start) > 0)}, key=vkey)
+    cands = sorted({start, *(r["fixed"] for a in advs for r in a["ranges"] if r.get("fixed") and cmp(r["fixed"], start, eco) > 0)}, key=lambda v: vkey(v, eco))
     reopened: set[str] = set()
     for cand in cands:
-        hit = [a["id"] for a in advs if in_ranges(cand, a["ranges"], a["versions"]) is not None]
+        hit = [a["id"] for a in advs if in_ranges(cand, a["ranges"], a["versions"], eco) is not None]
         if not hit:
             return cand, sorted(reopened)
         reopened.update(hit)
@@ -216,7 +228,7 @@ def _leaf_fixes(rows: list[dict]) -> dict[str, str | None]:
     out: dict[str, str | None] = {}
     for r in rows:
         pkg, f = r["package"], r["fixed"]
-        if pkg not in out or (f and (out[pkg] is None or vkey(f) > vkey(out[pkg]))):
+        if pkg not in out or (f and (out[pkg] is None or vkey(f, pkg.split(":", 1)[0]) > vkey(out[pkg], pkg.split(":", 1)[0]))):
             out[pkg] = f or out.get(pkg)
     return out
 
@@ -237,7 +249,7 @@ def _why_reverse(store: Store, name: str, ver: str, project: str | None) -> list
     rows = store.run(WHY_CYPHER, {"name": name, "ver": ver.split("#")[0], "project": project})
     if "#" in ver:  # a disambiguated npm copy: name@1.0.0#1
         rows = [r for r in rows if r["package"].endswith("@" + ver)]
-    return [{"project": r["project"], "package": r["package"], "chain": list(reversed(r["rev"]))} for r in rows]
+    return [{"project": r["project"], "package": r["package"], "chain": r["chain"]} for r in rows]
 
 
 def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> dict:
@@ -254,7 +266,7 @@ def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> di
         projects = sorted({w["project"] for w in _why_reverse(store, name, p["version"], None) if w["package"] == p["id"]})
         advs = [a for a in p["advisories"] if a]
         advs.sort(key=lambda a: -sev_rank(a["severity"]))
-        fixed_to = max((a["fixed"] for a in advs if a["fixed"]), key=vkey, default=None)
+        fixed_to = max((a["fixed"] for a in advs if a["fixed"]), key=lambda v: vkey(v, p["ecosystem"]), default=None)
         safe, reopened = safe_version(index, p["id"], fixed_to) if fixed_to else (None, [])
         results.append(
             {
@@ -274,8 +286,14 @@ def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> di
 
 # One Relate aggregation: which vulnerable package versions are shared by several projects?
 SHARED_CYPHER = f"""
-MATCH path = (a:Advisory)-[x:AFFECTS]->(v:Package)<-[:DEPENDS_ON*0..{MAX_DEPTH}]-(d:Package)<-[:DIRECT]-(pr:Project)
-WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name)
+CALL {{
+  MATCH (a:Advisory)-[:AFFECTS]->(v:Package)<-[:DIRECT]-(pr:Project)
+  RETURN v, pr, a
+  UNION ALL
+  MATCH (a:Advisory)-[:AFFECTS]->(v:Package)<-[e:DEPENDS_ON]-(w:Package)
+  MATCH (w)<-[:DEPENDS_ON*0..{MAX_DEPTH - 1} {{project: e.project}}]-(d:Package)<-[:DIRECT]-(pr:Project {{name: e.project}})
+  RETURN v, pr, a
+}}
 RETURN v.ecosystem + ':' + v.name + '@' + v.version AS package, collect(DISTINCT pr.name) AS projects, collect(DISTINCT a.id) AS advisories
 """
 

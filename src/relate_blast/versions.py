@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from packaging.version import InvalidVersion, Version
+
 _REL = re.compile(r"^[vV=]?\s*(?:(\d+)!)?(\d+(?:\.\d+)*)(.*)$")
 
 
@@ -17,7 +19,17 @@ def _tokens(rest: str):
     return tuple((0, int(t), "") if t.isdigit() else (1, 0, t.lower()) for t in re.findall(r"\d+|[A-Za-z]+", rest))
 
 
-def vkey(version: str):
+def vkey(version: str, eco: str | None = None):
+    """Sort key. PyPI versions go through ``packaging`` (real PEP 440 order); the rest use the simple semver-like key."""
+    if eco == "PyPI":
+        try:
+            return (1, Version(version.strip()))
+        except InvalidVersion:
+            return (0, _vkey(version))
+    return _vkey(version)
+
+
+def _vkey(version: str):
     m = _REL.match(version.strip())
     if not m:
         return (0, (0,), (0, ()))
@@ -35,12 +47,12 @@ def vkey(version: str):
     return (epoch, tuple(nums), phase)
 
 
-def cmp(a: str, b: str) -> int:
-    ka, kb = vkey(a), vkey(b)
+def cmp(a: str, b: str, eco: str | None = None) -> int:
+    ka, kb = vkey(a, eco), vkey(b, eco)
     return (ka > kb) - (ka < kb)
 
 
-def in_ranges(version: str, ranges: list[dict], versions: list[str] | None = None) -> str | None:
+def in_ranges(version: str, ranges: list[dict], versions: list[str] | None = None, eco: str | None = None) -> str | None:
     """OSV-style range check.
 
     ``ranges`` is a list of intervals ``{"introduced": v, "fixed": v | "last_affected": v | "limit": v}``.
@@ -48,19 +60,19 @@ def in_ranges(version: str, ranges: list[dict], versions: list[str] | None = Non
     interval if affected, or ``None`` if not affected.
     """
     if versions and version in versions:
-        later = [r["fixed"] for r in ranges if r.get("fixed") and cmp(r["fixed"], version) > 0]
-        return min(later, key=vkey) if later else ""
+        later = [r["fixed"] for r in ranges if r.get("fixed") and cmp(r["fixed"], version, eco) > 0]
+        return min(later, key=lambda v: vkey(v, eco)) if later else ""
     for r in ranges:
         intro = r.get("introduced", "0")
-        if intro not in ("0", "") and cmp(version, intro) < 0:
+        if intro not in ("0", "") and cmp(version, intro, eco) < 0:
             continue
-        if r.get("limit") and cmp(version, r["limit"]) >= 0:
+        if r.get("limit") and cmp(version, r["limit"], eco) >= 0:
             continue
         if r.get("fixed"):
-            if cmp(version, r["fixed"]) < 0:
+            if cmp(version, r["fixed"], eco) < 0:
                 return r["fixed"]
         elif r.get("last_affected"):
-            if cmp(version, r["last_affected"]) <= 0:
+            if cmp(version, r["last_affected"], eco) <= 0:
                 return ""
         else:
             return ""

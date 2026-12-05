@@ -38,7 +38,7 @@ def focus_data(rows: list[dict], index: dict | None = None) -> list[dict]:
         fix = None
         for r in rs:
             adv[r["advisory"]] = {"id": r["advisory"], "severity": r["severity"], "summary": r["summary"], "fixed": r["fixed"]}
-            if r["fixed"] and (fix is None or vkey(r["fixed"]) > vkey(fix)):
+            if r["fixed"] and (fix is None or vkey(r["fixed"], pkg.split(":", 1)[0]) > vkey(fix, pkg.split(":", 1)[0])):
                 fix = r["fixed"]
         unfixed = fix is None
         reopened: list[str] = []

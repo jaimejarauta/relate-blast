@@ -33,6 +33,7 @@ class Lock:
     markers: str = ""  # every PEP 508 marker seen in a requirements file, so a gate knows which targets matter
     axis_markers: set = field(default_factory=set)  # (name, marker, version) of lines whose marker depends on the CPU or the Python patch version
     target: tuple = (None, None)  # (python, platform) the file was read for
+    unsupported: str = ""  # why the graph is known to be incomplete (npm workspaces), so a gate cannot call a clean diff safe
     auto_name: bool = False  # project name derived from the directory (may collide: ingest disambiguates)
 
 
@@ -56,6 +57,8 @@ def parse_npm(path: str, project: str) -> Lock:
     if pk is None:
         raise ValueError(f"{path}: lockfileVersion 1 is not supported (use npm >= 7)")
     lock = Lock(project, "npm", path)
+    if pk.get("", {}).get("workspaces") or any(m.get("link") for m in pk.values()):
+        lock.unsupported = "this npm lockfile uses workspaces or linked packages, and Blast does not read the member packages' dependencies"
     ids: dict[str, str] = {}
     nv: dict[str, tuple[str, str]] = {}
     for key, meta in pk.items():
@@ -154,6 +157,8 @@ def parse_uv(path: str, project: str) -> Lock:
         groups = [p.get("dependencies", [])] + list(p.get("optional-dependencies", {}).values())
         for g in groups:
             for d in g:
+                if d.get("marker"):  # a branch for one platform or Python; the graph below merges all branches
+                    lock.axis_markers.add((me, d["name"], " ".join(d["marker"].split()), d.get("version", "")))
                 for t in targets(d):
                     lock.edges.add((me, t))
     for r in roots:
@@ -303,6 +308,7 @@ _PLATFORMS = {
     "darwin": {"sys_platform": "darwin", "platform_system": "Darwin", "os_name": "posix"},
     "win32": {"sys_platform": "win32", "platform_system": "Windows", "os_name": "nt"},
 }
+_HOST_MARKER = re.compile(r"implementation_name|implementation_version|platform_python_implementation|platform_release|platform_version|\bextra\b")
 _MINORS = [f"3.{m}" for m in range(8, 15)]  # Python versions tried when the target is not given
 
 
@@ -339,6 +345,15 @@ def parse_requirements(path: str, project: str, python: str | None = None, platf
         m = _PIN.match(line)
         if m:
             lock.markers += " " + (m.group(3) or "")
+            if m.group(3) and _HOST_MARKER.search(m.group(3)):  # Blast cannot set these, so the pin counts and a change is not told apart
+                try:
+                    Marker(m.group(3))
+                except InvalidMarker:
+                    lock.skipped.append(line)
+                    continue
+                lock.axis_markers.add((_norm(m.group(1)), " ".join(m.group(3).split()), m.group(2)))
+                lock.direct[_add(lock, m.group(1), m.group(2))] = False
+                continue
             if m.group(3) and (re.search(r"platform_machine", m.group(3)) or (not (python or "").count(".") == 2 and re.search(r"python_full_version|implementation_version", m.group(3)))):
                 lock.axis_markers.add((_norm(m.group(1)), " ".join(m.group(3).split()), m.group(2)))
             try:
