@@ -6,8 +6,10 @@
  - mcp: the real MCP Inspector (npx @modelcontextprotocol/inspector, Node 24) connected to `blast mcp --read-only`, driving a real tool call.
 Voice: Kokoro (tools/tts_kokoro.py v9, cached in build/cache/tts). Music: quiet CC BY bed, ducked under the voice (docs/video/music).
 From the repo root (needs .venv from `uv sync --frozen`, ffmpeg, node@24, the voice already synthesised):
-  uv run --with playwright python tools/make_video_v9.py [scene ...]      # scenes named on the command line are re-rendered, others reused
-Scenes are cached in build/v9/scenes; delete the folder (or name the scene) to redraw."""
+  uv run --with playwright playwright install chromium                    # once: the browser the scenes are filmed in
+  uv run --with playwright python tools/make_video_v9.py [scene ...]      # scenes named on the command line are re-rendered
+A cached scene is reused only if its command, narration timing, graph store and this script are unchanged (build/v9/scenes/*.key);
+for the release, delete build/v9 and render everything. A terminal command that exits with an unexpected status stops the build."""
 import hashlib, json, os, re, shutil, subprocess, sys, time, wave
 from pathlib import Path
 
@@ -25,13 +27,22 @@ TERM = {  # scene -> (command shown and run, focus phases per sentence; a phase 
     "drill": ("blast drill npm:braces", [[[0], [1, 2, 3]]]),
     "fix": ("blast fix --limit 4", [[[2, 3, 4, 5]]]),
     "why": ("blast why decode-uri-component", [[[0]]]),
-    "diff": ("blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json --fail-on-new | head -8", [[[0, 1], [3, 4, 5, 6, 7]], [[-1]]]),
-    "end": ("blast shared", [[["all"], [-2]]]),
+    "diff": ("blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json --fail-on-new", [[[0, 1], [3, 4, 5, 6, 7]], [[-1]]]),
+    "end": ("blast query \"MATCH (p:Project)-[:DIRECT]->(:Package {name: 'lodash'}) RETURN p.name\"", [[["all"]], [[-2]]]),
 }
-TAILTXT = "# git clone https://github.com/jaimejarauta/relate-blast"
+SHOW = {"diff": 8}  # the command runs in full (its real exit status is checked); the page shows only its first lines
+EXPECT = {"diff": 1}  # exit status each command must have; the default is 0. `diff --fail-on-new` exits 1 on the demo candidate, as it would in CI
+TAILTXT = "# git clone https://github.com/jaimejarauta/relate-blast\n# then follow the quick start in the README"
 
 
 def digest(*parts): return hashlib.sha1(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:16]
+def scene_key(name, tl):  # what a scene's picture depends on: its command, its beats and timing, the store it reads, the code that draws it
+    src = hashlib.sha1(b"".join(p.read_bytes() for p in [Path(__file__), *sorted((ROOT / "src" / "relate_blast").glob("*.py"))])).hexdigest()
+    store = ROOT / "data" / "blast.rl"; sc = tl[name]
+    beats = [(b["t0"], b["t1"], b["cap"], b["wav"].name) for b in sc["beats"]]
+    return digest(name, TERM.get(name), round(sc["dur"], 3), beats, src, hashlib.sha1(store.read_bytes()).hexdigest() if store.is_file() else "")
+
+
 def clip(s): return CACHE / "tts" / f"{digest(s, N.VOICE, N.SPEED, N.TRIM)}.wav"
 def wavlen(p):
     with wave.open(str(p)) as w: return w.getnframes() / w.getframerate()
@@ -47,6 +58,11 @@ def timeline():
             d = wavlen(clip(spoken)); rel.append(dict(t0=t0, t1=t0 + d, cap=cap, wav=clip(spoken))); t0 += d + GAP
         dur = rel[-1]["t1"] + TAIL + EXTRA.get(name, 0); tl[name] = dict(start=t, dur=dur, beats=rel); t += dur
     return tl, t
+
+
+def finish(enc, what):
+    enc.stdin.close()
+    if enc.wait(): raise SystemExit(f"ffmpeg failed while encoding {what}")
 
 
 def encoder(path):
@@ -90,7 +106,9 @@ def cam_for(idx, rects, nout):
 
 
 def term_scene(br, name, tl):
-    cmd, plan = TERM[name]; out = subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout.rstrip("\n").split("\n")
+    cmd, plan = TERM[name]; run = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    if run.returncode != EXPECT.get(name, 0): raise SystemExit(f"{name}: `{cmd}` exited {run.returncode}, expected {EXPECT.get(name, 0)}\n{run.stderr}")
+    out = run.stdout.rstrip("\n").split("\n")[:SHOW.get(name)]
     tail = TAILTXT if name == "end" else ""
     pg = br.new_page(viewport={"width": W, "height": H}, device_scale_factor=2); pg.set_content(TERM_HTML)
     pg.evaluate("a => setTerm(...a)", [cmd, len(cmd), out, True, None, tail, len(tail)])
@@ -109,7 +127,7 @@ def term_scene(br, name, tl):
         if key != last:
             pg.evaluate("a => setTerm(...a)", [cmd, nc, out, show, focus, tail, nt]); data = shot(pg, cam); last = key
         enc.stdin.write(data)
-    enc.stdin.close(); enc.wait(); pg.close(); (SC / f"{name}.part.mp4").rename(SC / f"{name}.mp4")
+    finish(enc, name); pg.close(); (SC / f"{name}.part.mp4").rename(SC / f"{name}.mp4")
 
 
 # ---------- browser scenes (viewer, inspector) ----------
@@ -131,7 +149,7 @@ def mouse_scene(pg, name, dur, cams, moves, actions, start=(1500, 700)):
         else: cur = base
         pg.mouse.move(*cur); cam = cam_at(cams, t); pg.evaluate("p => window.__mv(p[0], p[1], p[2])", [*cur, cam[2] / W])
         enc.stdin.write(shot(pg, cam))
-    enc.stdin.close(); enc.wait(); (SC / f"{name}.part.mp4").rename(SC / f"{name}.mp4")
+    finish(enc, name); (SC / f"{name}.part.mp4").rename(SC / f"{name}.mp4")
 
 
 def mid(b): return (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
@@ -156,7 +174,7 @@ def viz_scene(br, tl):
 
 def inspector_scene(br, tl):
     log = open(B / "inspector.log", "w"); env = dict(os.environ, MCP_AUTO_OPEN_ENABLED="false")
-    proc = subprocess.Popen(["npx", "-y", "@modelcontextprotocol/inspector", "--web", "blast", "--db", "data/blast.rl", "mcp", "--read-only"], stdout=log, stderr=subprocess.STDOUT, env=env)
+    proc = subprocess.Popen(["npx", "-y", "@modelcontextprotocol/inspector@2.18.0", "--web", "blast", "--db", "data/blast.rl", "mcp", "--read-only"], stdout=log, stderr=subprocess.STDOUT, env=env)
     try:
         for _ in range(120):
             m = re.search(r"(http://127\.0\.0\.1:\d+\?MCP_INSPECTOR_API_TOKEN=\w+)", (B / "inspector.log").read_text())
@@ -220,6 +238,10 @@ def assemble(br, tl, total):
 def main():
     tl, total = timeline(); SC.mkdir(parents=True, exist_ok=True); B.mkdir(exist_ok=True)
     for n in sys.argv[1:]: (SC / f"{n}.mp4").unlink(missing_ok=True)
+    for n in tl:
+        key = SC / f"{n}.key"  # a scene with no recorded key (older build) is redrawn too
+        if (SC / f"{n}.mp4").exists() and (not key.exists() or key.read_text() != scene_key(n, tl)):
+            print("stale scene, redrawing", n, flush=True); (SC / f"{n}.mp4").unlink()
     print({n: (round(s["start"], 1), round(s["dur"], 1)) for n, s in tl.items()}, round(total, 1), flush=True)
     with sync_playwright() as p:
         br = p.chromium.launch()
@@ -227,6 +249,7 @@ def main():
             if (SC / f"{name}.mp4").exists(): continue
             print("render", name, flush=True)
             {"viz": lambda: viz_scene(br, tl), "mcp": lambda: inspector_scene(br, tl)}.get(name, lambda: term_scene(br, name, tl))()
+            (SC / f"{name}.key").write_text(scene_key(name, tl))
         assemble(br, tl, total); br.close()
 
 
