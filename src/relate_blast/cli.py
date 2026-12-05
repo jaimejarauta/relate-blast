@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import urllib.error
 
 from . import __version__, advisories, analysis, gate, ingest, reach, viz
 from .parsers import parse_lockfile
@@ -62,7 +63,7 @@ def cmd_exposure(a, store):
         print(json.dumps(rows, indent=1))
         return
     if not rows:
-        if not advisories.export_records(store):
+        if not advisories.has_feed(store):
             print("no advisory feed loaded: run `blast advisories load` or `blast advisories sync`")
         elif a.project and a.project not in {p["n"] for p in store.run("MATCH (p:Project) RETURN p.name AS n")}:
             print(f"unknown project {clean(a.project)!r}: run `blast stats` or `blast scan` first")
@@ -157,14 +158,16 @@ def cmd_check(a, store):
 
 def cmd_diff(a, store):
     recs = advisories.export_records(store)
-    if not recs:
-        print("error: advisory feed is empty (run `blast advisories load` or `blast advisories sync` first); refusing to report a clean diff", file=sys.stderr)
+    if not advisories.has_feed(store):
+        print("error: no advisory feed is loaded (run `blast advisories load` or `blast advisories sync` first); refusing to report a clean diff", file=sys.stderr)
         sys.exit(2)
     old, new_lock, new, gone, steady = gate.compare(recs, a.old, a.new, a.python, a.platform)
     gap = gate.uncovered(store, new_lock)
     if gap and a.sync:  # ask osv.dev about the candidate's versions too, then compare again
         triples = [(new_lock.ecosystem, *new_lock.packages[i]) for i in gap]
         recs = advisories.dedupe(recs + advisories.fetch_osv(triples))
+        # keep the answer: the agent gate reads the same store, so it now sees these versions as checked
+        advisories.load_records(store, recs, sorted(advisories.queried(store) | {advisories.queried_id(*t) for t in triples}))
         old, new_lock, new, gone, steady = gate.compare(recs, a.old, a.new, a.python, a.platform)
         gap = []
     print(f"{a.old} -> {a.new}")
@@ -288,7 +291,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--python", help="target Python for requirements.txt markers, like 3.12 or 3.12.4 (left out: every version counts as possible)")
     sp.add_argument("--platform", choices=["linux", "darwin", "win32"], help="target OS for requirements.txt markers (left out: every OS counts as possible)")
     sp.add_argument("--fail-on-new", action="store_true", help="exit 1 if the change introduces exposure, 2 if it cannot be fully checked (CI gate)")
-    sp.add_argument("--sync", action="store_true", help="also ask osv.dev about candidate versions the feed never covered (network)")
+    sp.add_argument("--sync", action="store_true", help="also ask osv.dev about candidate versions the feed never covered, and remember the answer in the store (network)")
     sp = add("drill", cmd_drill, "incident drill: treat a package as compromised and list every project that reaches it")
     sp.add_argument("package", help="[ecosystem:]name[@version], like npm:braces or npm:lodash@4.17.15")
     sp.add_argument("--json", action="store_true")
@@ -316,6 +319,8 @@ def main(argv: list[str] | None = None) -> None:
         a.fn(a, store)
     except (FileNotFoundError, ValueError) as e:
         sys.exit(f"blast: {e}")
+    except urllib.error.URLError as e:
+        sys.exit(f"blast: cannot reach osv.dev ({e.reason}); try again online")
 
 
 if __name__ == "__main__":

@@ -109,6 +109,11 @@ def queried(store: Store) -> set[str]:
     return set(rows[0]["q"] or []) if rows else set()
 
 
+def has_feed(store: Store) -> bool:
+    """A feed was loaded or synced, even one with zero advisories."""
+    return bool(store.run("MATCH (f:Feed) RETURN f.queried AS q"))
+
+
 def load_records(store: Store, records: list[dict], queried: list[str] | None = None) -> int:
     """Swap in the advisories, recompute AFFECTS edges and record which versions the feed was queried for.
 

@@ -20,7 +20,7 @@ Blast loads every lockfile you own into one local graph, so you can see which pr
 
 Scanners such as `npm audit`, `pip-audit` and Dependabot work one project at a time. Servers such as GUAC and Dependency-Track look across projects, but they need SBOMs and a running service. Blast needs neither, and it can answer "what if this package were compromised tomorrow?" before any advisory exists. It does not find more flaws than those tools: its advisory data overlaps with theirs, and it matches by package version.
 
-The main result is that one question, "what does this package reach?", takes one command, even before an advisory exists. Four answers show it best.
+The main result is that one question, "what does this package reach?", takes one command, even before an advisory exists.
 
 - **What if this package were compromised?** `blast drill npm:braces` lists every project that reaches `braces`, direct or transitive, with the shortest chain. In the demo, three of the five projects reach it, all two levels down. (`blast drill`)
 - **Which upgrades matter most?** A greedy plan ranks upgrades by how many exposures they could clear. In the demo, the first four steps could clear about two thirds of all exposures. A parent package only clears what sits below it if its new release drops the vulnerable dependency, and Blast cannot check that. (`blast fix`)
@@ -67,7 +67,7 @@ blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/p
 blast --db demo-rebuild.rl demo # rebuild the graph from the bundled lockfiles into a fresh file
 ```
 
-The committed store, `data/blast.rl`, is already built and works offline. Scan your own projects into your own file with `blast --db my.rl scan DIR`, not into the committed one. The only network calls are `blast advisories sync` and `blast diff --sync`, which send the ecosystem, name and version of each stored package to osv.dev. A store built from your own scans holds the absolute paths of your lockfiles, and `run_cypher` can return them, so do not share it.
+The committed store, `data/blast.rl`, is already built and works offline. Scan your own projects into your own file with `blast --db my.rl scan DIR`, not into the committed one. The only network calls are `blast advisories sync`, which sends the ecosystem, name and version of each stored package to osv.dev, and `blast diff --sync`, which sends the candidate versions the feed has not checked yet. A store built from your own scans holds the absolute paths of your lockfiles, and `run_cypher` can return them, so do not share it.
 
 ## Screenshots to upload
 `docs/shots/01-blast-radius.png`, `docs/shots/02-upgrade-path.png`, `docs/shots/03-shared-lodash.png`, `docs/shots/04-incident-drill.png`, a terminal capture of `blast fix`, and the MCP `check_blast_radius` call in an MCP client.

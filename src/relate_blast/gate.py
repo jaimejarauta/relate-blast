@@ -68,9 +68,9 @@ def _worst(rows: list[dict]) -> str:
 
 def lockfile_verdict(store: Store, project: str, candidate: str, python: str | None = None, platform: str | None = None) -> dict:
     """Gate for an agent: does the candidate lockfile add affected versions to what ``project`` has now?"""
-    recs = advisories.export_records(store)
-    if not recs:
+    if not advisories.has_feed(store):
         return {"verdict": "inconclusive", "reason": "No advisory feed is loaded, so nothing can be checked. Load one first."}
+    recs = advisories.export_records(store)
     rows = store.run("MATCH (p:Project {name: $n}) RETURN p.lockfiles AS l", {"n": project})
     if not rows:
         return {"verdict": "inconclusive", "reason": f"Unknown project {project!r}. Use list_projects to see the names."}
@@ -119,7 +119,7 @@ def bump_verdict(store: Store, project: str, spec: str) -> dict:
     eco, name, ver = split_package(spec)
     if not ver:
         return {"verdict": "inconclusive", "reason": "Give the bump as name@version."}
-    if not advisories.export_records(store):
+    if not advisories.has_feed(store):
         return {"verdict": "inconclusive", "reason": "No advisory feed is loaded, so nothing can be checked. Load one first."}
     index, nodes = reach_index(store)
     if project not in index:
@@ -134,5 +134,9 @@ def bump_verdict(store: Store, project: str, spec: str) -> dict:
         worst = max(hits, key=lambda r: advisories.sev_rank(r["severity"]))
         return {"verdict": "fail", "project": project, "advisories": [r["id"] for r in hits][:10],
                 "reason": f"Fail: {name}@{ver} is covered by {len(hits)} loaded advisory(ies), the worst {worst['severity']} ({worst['id']})."}
+    if advisories.queried_id(eco, name, ver) not in advisories.queried(store):
+        return {"verdict": "inconclusive", "project": project, "advisories": [],
+                "reason": f"Inconclusive: the feed was never queried for {name}@{ver}, so an empty result proves nothing. "
+                          "Run `blast diff OLD NEW --sync` on a candidate lockfile that holds it."}
     return {"verdict": "pass", "project": project, "advisories": [],
             "reason": f"Pass: no loaded advisory covers {name}@{ver}. This checks that version only, not what it pulls in; use a candidate lockfile for that."}

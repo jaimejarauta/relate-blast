@@ -206,19 +206,16 @@ Try asking: "Before you bump lodash, check its blast radius." The agent calls `c
 
 Before it edits `package-lock.json`, the agent now knows that the bump touches three projects. It also knows the lowest fixed version that no other loaded advisory covers. Blast does not know every published version.
 
-A short agent exchange with the read-only server:
+What the read-only server returns for the demo candidate, and for a drill:
 
 ```
-You:    A new axios release came out. Can I bump it in webshop?
-Agent:  (calls check_lockfile_change with project "webshop" and the candidate package-lock.json)
-Blast:  fail. "Fail: the change adds 36 new finding(s), the worst HIGH, for example GHSA-35jp-ww65-95wh on axios@1.6.0.
+check_lockfile_change(project "webshop", the candidate package-lock.json)
+  fail. "Fail: the change adds 36 new finding(s), the worst HIGH, for example GHSA-35jp-ww65-95wh on axios@1.6.0.
          It removes 23. Checked against the 226 advisories loaded in this graph only."
-Agent:  I will not commit that lockfile. The bump adds 36 findings in the loaded advisories. Want me to try another version?
 
-You:    What if braces were compromised?
-Agent:  (calls incident_drill with "npm:braces")
-Blast:  3 of 5 projects reach it, all two hops down: admin-portal and webshop through mocha and chokidar,
-        legacy-build through webpack-dev-server and chokidar. No project depends on it directly.
+incident_drill("npm:braces")
+  3 of 5 projects reach it, all two hops down: admin-portal and webshop through mocha and chokidar,
+  legacy-build through webpack-dev-server and chokidar. No project depends on it directly.
 ```
 
 ## Where the data lives

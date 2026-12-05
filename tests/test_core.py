@@ -907,7 +907,7 @@ def test_lockfile_gate_and_bump_verdicts(tmp_path):
     assert gate.lockfile_verdict(s, "webshop", "examples/webshop/package-lock.json")["verdict"] == "inconclusive"
     assert gate.lockfile_verdict(s, "nope", "examples/webshop/package-lock.json")["verdict"] == "inconclusive"
     assert gate.bump_verdict(s, "webshop", "npm:lodash@4.17.21")["verdict"] == "fail"
-    assert gate.bump_verdict(s, "webshop", "npm:lodash@4.18.0")["verdict"] == "pass"
+    assert gate.bump_verdict(s, "webshop", "npm:lodash@4.18.0")["verdict"] == "inconclusive"  # the feed was never queried for it
     assert gate.bump_verdict(s, "webshop", "nothere@1.0")["verdict"] == "inconclusive"
     assert str(os.path.realpath("examples")) not in json.dumps(bad)  # no absolute paths in the answer
 
@@ -1132,3 +1132,40 @@ def test_baseline_hash_covers_included_requirement_files(tmp_path):
     (tmp_path / "app" / "pins.txt").write_text("pillow==10.0.0\n")
     (tmp_path / "app" / "limits.txt").write_text("pillow<12\n")  # a -c file counts as well
     assert gate.lockfile_verdict(s, "app", cand)["verdict"] == "inconclusive"
+
+
+def test_bump_needs_the_version_to_have_been_queried(tmp_path):
+    from relate_blast import gate
+    db = _asked_feed(tmp_path, ["PyPI:pillow@10.0.0"])
+    s = Store(db)
+    ingest.scan_paths(s, [_reqs(tmp_path, "a", "pillow==10.0.0\n")], project="app")
+    assert gate.bump_verdict(s, "app", "pillow@10.1.0")["verdict"] == "inconclusive"
+    advisories.load_records(s, advisories.export_records(s), ["PyPI:pillow@10.0.0", "PyPI:pillow@10.1.0"])
+    assert gate.bump_verdict(s, "app", "pillow@10.1.0")["verdict"] == "pass"
+
+
+def test_a_sync_with_zero_findings_is_a_loaded_feed_and_diff_sync_is_remembered(tmp_path, monkeypatch):
+    from relate_blast import cli, gate
+    db = str(tmp_path / "clean.rl")
+    old, new = _reqs(tmp_path, "old", "pillow==10.0.0\n"), _reqs(tmp_path, "new", "pillow==10.1.0\n")
+    s = Store(db)
+    ingest.scan_paths(s, [old], project="app")
+    monkeypatch.setattr(advisories, "fetch_osv", lambda t: [])
+    advisories.sync_osv(s)  # valid response, no advisories at all
+    assert advisories.has_feed(s) and advisories.export_records(s) == []
+    cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--sync"])  # not rejected as a missing feed
+    v = gate.lockfile_verdict(Store(db), "app", new)  # the CLI sync is visible to the agent gate
+    assert "No advisory feed" not in v["reason"] and "never checked" not in v["reason"]
+
+
+def test_offline_sync_is_one_line(tmp_path, monkeypatch):
+    import urllib.error
+    from relate_blast import cli
+    def boom(t):
+        raise urllib.error.URLError("no route")
+    monkeypatch.setattr(advisories, "fetch_osv", boom)
+    db = str(tmp_path / "x.rl")
+    ingest.scan_paths(Store(db), [_reqs(tmp_path, "a", "pillow==10.0.0\n")], project="app")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "advisories", "sync"])
+    assert "cannot reach osv.dev" in str(e.value)
