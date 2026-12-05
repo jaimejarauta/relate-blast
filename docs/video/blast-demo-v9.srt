@@ -1,0 +1,47 @@
+1
+00:00:01,000 --> 00:00:06,775
+Three of these five projects pin the very same lodash, and a handful of other packages are shared too.
+
+2
+00:00:07,225 --> 00:00:14,435
+Blast loads every lockfile into one Relate graph, so each package is a single node, with every project behind it.
+
+3
+00:00:16,235 --> 00:00:23,047
+Say braces is compromised tomorrow. The graph names every project that reaches it, and the exact chain it takes.
+
+4
+00:00:24,847 --> 00:00:29,885
+For the way out, it ranks candidate upgrades by how much exposure each one could clear.
+
+5
+00:00:31,685 --> 00:00:37,758
+And for any single package, it says why it is there, even when it is buried deep behind a dev server.
+
+6
+00:00:39,558 --> 00:00:48,008
+Before you merge, compare the new lockfile with the old one. This candidate clears some flaws, but brings in more, almost all through axios.
+
+7
+00:00:48,458 --> 00:00:50,508
+The same command can fail a CI run.
+
+8
+00:00:52,308 --> 00:00:59,608
+The same graph, as one offline page. Pick a package and it sits in the middle, with the projects it reaches around the edge.
+
+9
+00:01:00,058 --> 00:01:04,124
+Click a project, and its chain lights up, with the upgrade to try on the right.
+
+10
+00:01:10,924 --> 00:01:18,026
+It also runs as an MCP server. Started read-only, the tool that ingests lockfiles is not even offered.
+
+11
+00:01:18,476 --> 00:01:24,664
+This is the call an agent makes before it touches a dependency, here from a plain inspector, on lodash.
+
+12
+00:01:28,964 --> 00:01:36,186
+Blast is free and open source, and built on Relate. Clone it, run blast shared, and you are looking at what you saw first.
