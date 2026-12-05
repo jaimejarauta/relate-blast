@@ -88,7 +88,7 @@ def cmd_fix(a, store):
     if a.json:
         print(json.dumps(plan, indent=1))
         return
-    print(f"{plan['exposed_items']} exposures over {plan['paths']} advisory-path matches ({plan['chains']} distinct chains). Greedy plan (heuristic, this snapshot):\n")
+    print(f"{plan['exposed_items']} exposures over {plan['paths']} advisory-path matches ({plan['chains']} distinct chains). Greedy plan (heuristic, this snapshot). Targets clear the loaded advisories only; whether a project can install them is not checked.\n")
     done = 0
     for i, s in enumerate(plan["steps"][: a.limit], 1):
         done += s["own"] + s["downstream"]
@@ -319,8 +319,8 @@ def main(argv: list[str] | None = None) -> None:
         a.fn(a, store)
     except (FileNotFoundError, ValueError) as e:
         sys.exit(f"blast: {e}")
-    except urllib.error.URLError as e:
-        print(f"blast: cannot reach osv.dev ({e.reason}); try again online", file=sys.stderr)
+    except (urllib.error.URLError, TimeoutError) as e:  # a timeout while reading the answer is a TimeoutError, not a URLError
+        print(f"blast: cannot reach osv.dev ({getattr(e, 'reason', e) or 'timed out'}); try again online", file=sys.stderr)
         sys.exit(2)  # incomplete check, same code as the other "could not fully check" exits
 
 

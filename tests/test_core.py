@@ -106,8 +106,14 @@ def test_snapshot_matches_real_known_cases(demo_store):
 
 
 def test_committed_store_matches_rebuild(demo_store):
-    committed = Store("data/blast.rl").counts()
-    assert committed == demo_store.counts()
+    from relate_blast import gate
+    store = Store("data/blast.rl")
+    assert store.counts() == demo_store.counts()
+    chains = lambda st: sorted((r["project"], r["advisory"], r["package"], tuple(r["chain"])) for r in analysis.exposure(st))
+    assert chains(store) == chains(demo_store)  # the same chains, not only the same counts
+    assert analysis.shared_exposure(store) == analysis.shared_exposure(demo_store)
+    v = gate.lockfile_verdict(store, "webshop", "examples/candidates/webshop-next/package-lock.json")
+    assert (v["verdict"], v["introduced"], v["resolved"]) == ("fail", 36, 23)
 
 
 def test_query_tool_is_read_only(tmp_path):
@@ -1321,3 +1327,22 @@ def test_viewer_totals_count_every_chain_not_only_the_drawn_ones():
     f = viz.focus_data(rows)[0]
     assert len(f["paths"]) == viz.MAX_FOCUS_PATHS and f["total_paths"] == viz.MAX_FOCUS_PATHS + 7
     assert (f["n_projects"], f["n_direct"]) == (2, 1)
+
+
+def test_osv_timeout_while_reading_is_the_same_offline_exit(tmp_path, monkeypatch, capsys):
+    from relate_blast import cli
+    monkeypatch.setattr(advisories, "fetch_osv", lambda t: (_ for _ in ()).throw(TimeoutError("timed out")))
+    db = str(tmp_path / "x.rl")
+    ingest.scan_paths(Store(db), [_reqs(tmp_path, "a", "pillow==10.0.0\n")], project="app")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "advisories", "sync"])
+    assert e.value.code == 2 and "cannot reach osv.dev" in capsys.readouterr().err
+
+
+def test_short_osv_batch_answer_is_refused(monkeypatch):
+    monkeypatch.setattr(advisories, "_post", lambda url, body: {"results": [{}]})
+    with pytest.raises(ValueError, match="1 results for 2 queries"):
+        advisories.fetch_osv([("PyPI", "a", "1.0"), ("PyPI", "b", "1.0")])
+    monkeypatch.setattr(advisories, "_post", lambda url, body: {})
+    with pytest.raises(ValueError):
+        advisories.fetch_osv([("PyPI", "a", "1.0")])

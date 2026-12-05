@@ -278,7 +278,7 @@ function setHL(pathsOn){
 function summary(){
   setHL([]);const f=cur,na=f.advisories.length;dt.textContent='About '+f.label;
   detail.innerHTML=`<p>${na} known ${plural(na,'flaw','flaws')} on this package. They reach your projects along ${f.total_paths} ${plural(f.total_paths,'chain','chains')}${f.paths.length<f.total_paths?` (the picture draws the shortest ${f.paths.length})`:''}.</p>
-  <p>${f.fix_to?`Upgrading to <b>${esc(f.name)} ${esc(f.fix_to)}</b> addresses all of them${f.reopened_by&&f.reopened_by.length?' (a flaw returns in lower versions: '+f.reopened_by.map(esc).join(', ')+')':''}.`:'No safe version is known. One flaw has no fix yet, or a fix brings back an older flaw.'}</p>
+  <p>${f.fix_to?`Upgrading to <b>${esc(f.name)} ${esc(f.fix_to)}</b> clears the loaded advisories for this package version${f.reopened_by&&f.reopened_by.length?' (a flaw returns in lower versions: '+f.reopened_by.map(esc).join(', ')+')':''}.`:'No safe version is known. One flaw has no fix yet, or a fix brings back an older flaw.'}</p>
   <ul>`+f.advisories.slice(0,6).map(a=>`<li>${badge(a.severity)} <code>${esc(a.id)}</code><br><span class="mut">${esc((a.summary||'').length>90?(a.summary||'').slice(0,88).replace(/\s+\S*$/,'')+'…':(a.summary||''))}</span></li>`).join('')+(na>6?`<li class="mut">and ${na-6} more</li>`:'')+'</ul><p class="mut">Click a project or a package in the picture to see one chain and a way to cut it.</p>';
 }
 function steps(chain,last){return '<div class="rail">'+chain.map((n,i)=>`<div class="step"><u class="${i===0?'sq':''}" style="background:${i===0?'var(--acc)':i===chain.length-1?last:'var(--neu)'}"></u><span><code>${esc(i?short(n):n)}</code></span></div>`).join('')+'</div>'}
@@ -289,7 +289,7 @@ function pick(id){
   dt.textContent='Chain and upgrade path';
   let h=`<p>${isP?`<b>${esc(id)}</b> reaches ${esc(f.label)}`:`<code>${esc(short(id))}</code> sits on the way from ${proj.map(esc).join(', ')}`} along ${on.length} ${plural(on.length,'chain','chains')}. The shortest:</p>`+steps(p0,col(f.worst));
   const pr=p0[0],gates=(f.gates[pr]||[]).filter(n=>n!==f.id);
-  h+=`<div class="fixbox"><b>What to change.</b> ${f.fix_to?`Upgrade <code>${esc(f.name)}</code> to <b>${esc(f.fix_to)}</b>. That fixes every known flaw on it in ${f.projects.map(esc).join(', ')}.`:'No version fixes every known flaw. Replace the package or pin around <code>'+esc(f.label)+'</code>.'}
+  h+=`<div class="fixbox"><b>What to change.</b> ${f.fix_to?`Upgrade <code>${esc(f.name)}</code> to <b>${esc(f.fix_to)}</b>. That version clears the loaded advisories for it. ${f.projects.map(esc).join(', ')} each need a release their other dependencies allow.`:'No version fixes every known flaw. Replace the package or pin around <code>'+esc(f.label)+'</code>.'}
   ${gates.length?`<br><span class="mut">Every chain from ${esc(pr)} runs through ${gates.map(n=>'<code>'+esc(short(n))+'</code>').join(', ')}. Upgrading one of them also cuts the chain, but only if its new release drops the vulnerable version.</span>`:''}</div>`;
   detail.innerHTML=h;
 }

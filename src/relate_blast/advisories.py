@@ -234,8 +234,11 @@ def fetch_osv(packages: list[tuple[str, str, str]]) -> list[dict]:
         queries = [{"package": {"ecosystem": e, "name": n}, "version": v} for e, n, v in chunk]
         while queries:  # follow next_page_token until every query is exhausted
             res = _post(f"{OSV}/querybatch", {"queries": queries})
+            got = res.get("results")
+            if not isinstance(got, list) or len(got) != len(queries):  # zip() would silently drop queries and mark them checked
+                raise ValueError(f"osv.dev answered {len(got) if isinstance(got, list) else 'no'} results for {len(queries)} queries; try again")
             nxt = []
-            for q, r in zip(queries, res.get("results", [])):
+            for q, r in zip(queries, got):
                 ids.update(v["id"] for v in r.get("vulns", []))
                 if r.get("next_page_token"):
                     nxt.append({**q, "page_token": r["next_page_token"]})
