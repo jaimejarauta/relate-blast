@@ -547,7 +547,8 @@ def test_diff_counts_an_extra_affected_version_of_a_known_advisory(tmp_path, cap
     from relate_blast import cli
     db = str(tmp_path / "feed.rl")
     advisories.load_records(Store(db), [{"id": "GHSA-test-lodash", "aliases": [], "ecosystem": "npm", "package": "lodash",
-                                         "severity": "HIGH", "summary": "bad", "ranges": [{"introduced": "0", "fixed": "4.18.0"}], "versions": []}])
+                                         "severity": "HIGH", "summary": "bad", "ranges": [{"introduced": "0", "fixed": "4.18.0"}], "versions": []}],
+                             ["npm:lodash@4.17.15", "npm:lodash@4.17.21"])
     old = _npm_lock(tmp_path / "old", {"lodash": "4.17.15"})
     new = _npm_lock(tmp_path / "new", {"lodash": "4.17.15", "wrapper": "1.0.0"}, {"wrapper": ("lodash", "4.17.21")})
     ingest.scan_paths(Store(db), [str(tmp_path / "old")])
@@ -577,7 +578,8 @@ def test_diff_gate_fails_on_a_disjoint_swap(tmp_path):
     from relate_blast import cli
     db = str(tmp_path / "feed.rl")
     advisories.load_records(Store(db), [{"id": "GHSA-test-lodash", "aliases": [], "ecosystem": "npm", "package": "lodash",
-                                         "severity": "HIGH", "summary": "bad", "ranges": [{"introduced": "0", "fixed": "4.18.0"}], "versions": []}])
+                                         "severity": "HIGH", "summary": "bad", "ranges": [{"introduced": "0", "fixed": "4.18.0"}], "versions": []}],
+                             ["npm:lodash@4.17.15", "npm:lodash@4.17.21"])
     old = _npm_lock(tmp_path / "old", {"lodash": "4.17.15"})
     new = _npm_lock(tmp_path / "new", {"lodash": "4.17.20"})
     with pytest.raises(SystemExit) as e:
@@ -1067,3 +1069,66 @@ def test_diff_is_inconclusive_for_versions_the_feed_never_covered(tmp_path, monk
     monkeypatch.setattr(advisories, "fetch_osv", lambda t: seen.append(t) or [])
     cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--sync"])  # asked osv.dev, nothing found
     assert seen == [[("PyPI", "pillow", "10.1.0")]]
+
+
+def _asked_feed(tmp_path, asked):
+    db = str(tmp_path / "feed.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-test-pillow", "aliases": [], "ecosystem": "PyPI", "package": "pillow", "severity": "HIGH",
+                                         "summary": "bad", "ranges": [{"introduced": "0", "fixed": "10"}], "versions": []}], asked)
+    return db
+
+
+def _reqs(tmp_path, name, text, extra=None):
+    (tmp_path / name).mkdir()
+    for f, t in {"requirements.txt": text, **(extra or {})}.items():
+        (tmp_path / name / f).write_text(t)
+    return str(tmp_path / name / "requirements.txt")
+
+
+def test_coverage_means_osv_was_asked_not_that_the_graph_holds_the_version(tmp_path):
+    """Another project brings pillow 10.1.0 into the graph; the feed was never queried for it."""
+    from relate_blast import cli, gate
+    db = _asked_feed(tmp_path, ["PyPI:pillow@10.0.0"])
+    s = Store(db)
+    ingest.scan_paths(s, [_reqs(tmp_path, "a", "pillow==10.0.0\n")], project="app")
+    ingest.scan_paths(s, [_reqs(tmp_path, "b", "pillow==10.1.0\n")], project="other")
+    cand = _reqs(tmp_path, "c", "pillow==10.1.0\n")
+    v = gate.lockfile_verdict(s, "app", cand)
+    assert v["verdict"] == "inconclusive" and "never checked" in v["reason"]
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", str(tmp_path / "a" / "requirements.txt"), cand, "--fail-on-new"])
+    assert e.value.code == 2
+    assert gate.lockfile_verdict(s, "app", _reqs(tmp_path, "d", "pillow==10.0.0\n"))["verdict"] == "pass"
+
+
+def test_the_bundled_demo_feed_covers_the_candidate_versions(demo_store):
+    from relate_blast import gate
+    lk = parse_lockfile("examples/candidates/webshop-next/package-lock.json", "c")
+    assert gate.uncovered(demo_store, lk) == []
+
+
+def test_swapping_pins_between_cpu_branches_is_inconclusive(tmp_path):
+    from relate_blast import cli
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0", "PyPI:pillow@10.0.0"])
+    line = 'pillow=={} ; platform_machine == "{}"\n'
+    old = _reqs(tmp_path, "old", line.format("9.5.0", "x86_64") + line.format("10.0.0", "arm64"))
+    new = _reqs(tmp_path, "new", line.format("10.0.0", "x86_64") + line.format("9.5.0", "arm64"))
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--platform", "linux", "--python", "3.12"])
+    assert e.value.code == 2
+
+
+def test_baseline_hash_covers_included_requirement_files(tmp_path):
+    from relate_blast import gate
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0", "PyPI:pillow@10.0.0"])
+    s = Store(db)
+    top = _reqs(tmp_path, "app", "-r pins.txt\n", {"pins.txt": "pillow==10.0.0\n", "limits.txt": "pillow<11\n"})
+    (tmp_path / "app" / "requirements.txt").write_text("-r pins.txt\n-c limits.txt\n")
+    ingest.scan_paths(s, [top], project="app")
+    (tmp_path / "app" / "pins.txt").write_text("pillow==9.5.0\n")  # only the included file is edited after the scan
+    cand = _reqs(tmp_path, "copy", "-r pins.txt\n", {"pins.txt": "pillow==9.5.0\n"})
+    v = gate.lockfile_verdict(s, "app", cand)
+    assert v["verdict"] == "inconclusive" and "not the one the graph was scanned from" in v["reason"]
+    (tmp_path / "app" / "pins.txt").write_text("pillow==10.0.0\n")
+    (tmp_path / "app" / "limits.txt").write_text("pillow<12\n")  # a -c file counts as well
+    assert gate.lockfile_verdict(s, "app", cand)["verdict"] == "inconclusive"

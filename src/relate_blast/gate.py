@@ -46,9 +46,9 @@ def open_axis_change(old: Lock, new: Lock) -> str | None:
 
 
 def uncovered(store: Store, lock: Lock) -> list[str]:
-    """Candidate package versions the graph does not hold. `advisories sync` only asked about versions in the graph."""
-    have = {r["i"] for r in store.run("MATCH (p:Package) RETURN p.id AS i")}
-    return sorted(i for i in lock.packages if i not in have)
+    """Candidate package versions OSV was never queried for (not merely absent from the graph)."""
+    asked = advisories.queried(store)
+    return sorted(i for i, (n, v) in lock.packages.items() if advisories.queried_id(lock.ecosystem, n, v) not in asked)
 
 
 def _compare_once(recs: list[dict], old: Lock, new: Lock) -> tuple[Lock, Lock, list, list, int]:

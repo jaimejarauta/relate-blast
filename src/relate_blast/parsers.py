@@ -31,7 +31,7 @@ class Lock:
     direct: dict[str, bool] = field(default_factory=dict)  # id -> is_dev
     skipped: list[str] = field(default_factory=list)  # requirement lines that carry no exact pin (the diff gate cannot vouch for them)
     markers: str = ""  # every PEP 508 marker seen in a requirements file, so a gate knows which targets matter
-    axis_markers: set = field(default_factory=set)  # (name, marker) of lines whose marker depends on the CPU or the Python patch version
+    axis_markers: set = field(default_factory=set)  # (name, marker, version) of lines whose marker depends on the CPU or the Python patch version
     target: tuple = (None, None)  # (python, platform) the file was read for
     auto_name: bool = False  # project name derived from the directory (may collide: ingest disambiguates)
 
@@ -244,17 +244,15 @@ _PIN = re.compile(r"^([A-Za-z0-9_.\-]+)\s*(?:\[[^\]]*\])?\s*==\s*([0-9][A-Za-z0-
 _INCLUDE = re.compile(r"^(?:-r|--requirement)(?:=|\s*)(\S.*)$")
 
 
-def _requirement_lines(path: str, seen: set[str]):
-    """Logical lines of a requirements file, following ``-r`` includes (relative to the including file).
+_CONSTRAINT = re.compile(r"^(?:-c|--constraint)(?:=|\s*)(\S.*)$")
+
+
+def _logical_lines(path: str) -> list[str]:
+    """Logical lines of one requirements file, comments and ``--hash`` options removed.
 
     pip-compile --generate-hashes puts each pin on a backslash-continued line followed by --hash options;
     like pip, a full-line comment ends a logical line even if it ends in a backslash.
-    A ``-c`` constraints file only limits versions, so it is not followed.
     """
-    real = os.path.realpath(path)
-    if real in seen:
-        return  # include cycle
-    seen.add(real)
     logical, buf = [], ""
     for raw in open(path).read().splitlines():
         if raw.endswith("\\") and not raw.lstrip().startswith("#"):
@@ -263,13 +261,41 @@ def _requirement_lines(path: str, seen: set[str]):
             logical.append(buf + raw)
             buf = ""
     logical.append(buf)
-    for line in logical:
-        line = re.sub(r"\s--hash(?:=|\s+)\S+", "", line.split("#", 1)[0]).strip()
+    cleaned = (re.sub(r"\s--hash(?:=|\s+)\S+", "", line.split("#", 1)[0]).strip() for line in logical)
+    return [line for line in cleaned if line]
+
+
+def _requirement_lines(path: str, seen: set[str]):
+    """Logical lines of a requirements file, following ``-r`` includes (relative to the including file).
+
+    A ``-c`` constraints file only limits versions, so it is not followed (``requirement_files`` still lists it).
+    """
+    real = os.path.realpath(path)
+    if real in seen:
+        return  # include cycle
+    seen.add(real)
+    for line in _logical_lines(path):
         m = _INCLUDE.match(line)
         if m:
             yield from _requirement_lines(os.path.join(os.path.dirname(path), m.group(1).strip()), seen)
-        elif line:
+        else:
             yield line
+
+
+def requirement_files(path: str, seen: set[str] | None = None) -> list[str]:
+    """Every file a requirements file reads, itself first: ``-r`` includes and ``-c`` constraints, recursively."""
+    seen = set() if seen is None else seen
+    real = os.path.realpath(path)
+    if real in seen:
+        return []
+    seen.add(real)
+    out = [path]
+    if os.path.isfile(path):
+        for line in _logical_lines(path):
+            m = _INCLUDE.match(line) or _CONSTRAINT.match(line)
+            if m:
+                out += requirement_files(os.path.join(os.path.dirname(path), m.group(1).strip()), seen)
+    return out
 
 
 _PLATFORMS = {
@@ -314,7 +340,7 @@ def parse_requirements(path: str, project: str, python: str | None = None, platf
         if m:
             lock.markers += " " + (m.group(3) or "")
             if m.group(3) and (re.search(r"platform_machine", m.group(3)) or (not (python or "").count(".") == 2 and re.search(r"python_full_version|implementation_version", m.group(3)))):
-                lock.axis_markers.add((m.group(1).lower().replace("_", "-"), " ".join(m.group(3).split())))
+                lock.axis_markers.add((_norm(m.group(1)), " ".join(m.group(3).split()), m.group(2)))
             try:
                 active = _marker_active(m.group(3), python, platform) if m.group(3) else True
             except InvalidMarker:

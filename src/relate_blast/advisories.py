@@ -99,8 +99,22 @@ def _check(r: dict) -> None:
         raise ValueError(f"invalid advisory record, feed left unchanged: {str(r)[:120]}")
 
 
-def load_records(store: Store, records: list[dict]) -> int:
-    """Upsert advisories then recompute AFFECTS edges (one write session). Returns number of AFFECTS edges."""
+def queried_id(eco: str, name: str, version: str) -> str:
+    return f"{eco}:{_canon(eco, name)}@{version}"
+
+
+def queried(store: Store) -> set[str]:
+    """Versions OSV was asked about when the loaded feed was built (see ``queried_id``)."""
+    rows = store.run("MATCH (f:Feed) RETURN f.queried AS q")
+    return set(rows[0]["q"] or []) if rows else set()
+
+
+def load_records(store: Store, records: list[dict], queried: list[str] | None = None) -> int:
+    """Swap in the advisories, recompute AFFECTS edges and record which versions the feed was queried for.
+
+    One write session. Returns the number of AFFECTS edges. A feed that does not say what it was queried for
+    covers no version: the gate then calls every candidate version unchecked.
+    """
     merged: dict[str, dict] = {}
     for r in records:  # validate and normalise BEFORE touching the existing feed (writes autocommit)
         _check(r)
@@ -120,6 +134,8 @@ def load_records(store: Store, records: list[dict]) -> int:
         edges = _edges(rows, list(db.execute(_PKGS)))
         with transaction(db):  # the swap is one transaction: a failed write rolls back to the old feed
             db.execute("MATCH (a:Advisory) DETACH DELETE a")
+            db.execute("MATCH (f:Feed) DETACH DELETE f")
+            db.execute("CREATE (f:Feed {queried: $q})", {"q": sorted(set(queried or []))})
             for i in range(0, len(rows), 200):
                 db.execute(
                     "UNWIND $rows AS r MERGE (a:Advisory {key: r.key}) "
@@ -171,7 +187,9 @@ def link_db(db) -> int:
 
 def load_file(store: Store, path: str) -> int:
     data = json.load(open(path))
-    return load_records(store, data["advisories"] if isinstance(data, dict) else data)
+    if isinstance(data, dict):
+        return load_records(store, data["advisories"], data.get("queried"))
+    return load_records(store, data)
 
 
 def export_records(store: Store) -> list[dict]:
@@ -220,7 +238,8 @@ def fetch_osv(packages: list[tuple[str, str, str]]) -> list[dict]:
 def sync_osv(store: Store, snapshot: str | None = None) -> tuple[int, int]:
     pk = store.run("MATCH (p:Package) RETURN DISTINCT p.ecosystem AS e, p.name AS n, p.version AS v")
     records = fetch_osv([(r["e"], r["n"], r["v"]) for r in pk])
+    asked = sorted({queried_id(r["e"], r["n"], r["v"]) for r in pk})
     if snapshot:
         with open(snapshot, "w") as f:
-            json.dump({"source": "osv.dev", "advisories": records}, f, indent=1, sort_keys=True)
-    return len(records), load_records(store, records)
+            json.dump({"source": "osv.dev", "queried": asked, "advisories": records}, f, indent=1, sort_keys=True)
+    return len(records), load_records(store, records, asked)

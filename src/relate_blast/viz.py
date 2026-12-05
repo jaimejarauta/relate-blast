@@ -179,7 +179,7 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 <span data-for="13">dotted rings: steps away from the package</span></div></div>
 <aside aria-live="polite"><h3 id="dt">Chain and upgrade path</h3><div id="detail">Click a project or a package in the picture.</div></aside></main>
 <div class="wrap below"><h2>Which upgrades fix the most?</h2>
-<p class="lede">Work down the list. Each row clears what the rows above it leave open.</p><div id="plan"></div>
+<p class="lede">Work down the list. Each row could clear what the rows above it leave open, judged by the loaded advisories.</p><div id="plan"></div>
 <details><summary>The query behind the first picture</summary><pre>__CYPHER__</pre></details>
 <p class="scope">__SUBTITLE__</p></div>
 <script>
@@ -309,7 +309,7 @@ D.focus.forEach((f,i)=>{const b=document.createElement('button');b.className='ch
 })();
 const pnote=t=>`<p class="mut" style="margin:0 0 6px">${t}</p>`;
 document.getElementById('plan').innerHTML=(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} known ${plural(D.uncovered,'flaw is','flaws are')} not covered by any step.`):'')+(D.plan.length?
- `<table class="fp"><tr><th>Package</th><th>Severity</th><th>Upgrade to</th><th class="n" title="the first number is certain; the larger one depends on the new release dropping vulnerable dependencies">Clears</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
+ `<table class="fp"><tr><th>Package</th><th>Severity</th><th>Upgrade to</th><th class="n" title="the first number is what the loaded advisories show for that package alone; the larger one depends on the new release dropping vulnerable dependencies">Could clear</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
   return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td>${badge(s.worst)}</td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to):esc(s.role==='direct dependency'?'direct dependency':'parent package')}</td><td class="n">${s.own}${s.downstream?`<small>up to ${s.own+s.downstream} if the new release drops its old dependencies</small>`:''}</td></tr>`}).join('')+'</table>'
  :(D.uncovered?'<p>No safe upgrade is known for '+D.uncovered+' known '+plural(D.uncovered,'flaw','flaws')+'.</p>':'<p>No known flaws found.</p>'));
 if(D.focus.length)drawFocus(Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)));else{g.innerHTML='<text x="20" y="40">No known flaws found.</text>';a1.textContent='No known flaws found.'}

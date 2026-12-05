@@ -118,7 +118,7 @@ To scan your own projects, use your own store file. Blast reads `package-lock.js
 
 ```bash
 blast --db my.rl scan ~/code/app1 ~/code/app2
-blast --db my.rl advisories sync          # the only network call; see below
+blast --db my.rl advisories sync          # a network call; see below
 blast --db my.rl exposure
 ```
 

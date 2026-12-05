@@ -7,7 +7,7 @@ import os
 import time
 
 from . import advisories
-from .parsers import Lock, find_lockfiles, parse_lockfile
+from .parsers import Lock, find_lockfiles, parse_lockfile, requirement_files
 from .store import Store, transaction
 
 BATCH = 400
@@ -134,11 +134,18 @@ def _keep_other_lockfiles(db, locks: list[Lock]) -> None:
 
 
 def _sha(path: str) -> str:
+    """Hash of the lockfile and, for requirements.txt, of every file it includes with -r or -c."""
+    files = requirement_files(path) if os.path.basename(path) == "requirements.txt" else [path]
+    h = hashlib.sha256()
     try:
-        with open(path, "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()
+        for i, f in enumerate(files):
+            if i:
+                h.update(b"\0")
+            with open(f, "rb") as fh:
+                h.update(fh.read())
     except OSError:  # a lockfile that is not on disk has no baseline to compare
         return ""
+    return h.hexdigest()
 
 
 def _write(db, locks: list[Lock]) -> int:
