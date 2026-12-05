@@ -161,6 +161,12 @@ def cmd_diff(a, store):
         print("error: advisory feed is empty (run `blast advisories load` or `blast advisories sync` first); refusing to report a clean diff", file=sys.stderr)
         sys.exit(2)
     old, new_lock, new, gone, steady = gate.compare(recs, a.old, a.new, a.python, a.platform)
+    gap = gate.uncovered(store, new_lock)
+    if gap and a.sync:  # ask osv.dev about the candidate's versions too, then compare again
+        triples = [(new_lock.ecosystem, *new_lock.packages[i]) for i in gap]
+        recs = advisories.dedupe(recs + advisories.fetch_osv(triples))
+        old, new_lock, new, gone, steady = gate.compare(recs, a.old, a.new, a.python, a.platform)
+        gap = []
     print(f"{a.old} -> {a.new}")
     print(f"  introduced: {len(new)}   resolved: {len(gone)}   unchanged: {steady}")
     if len(new) > 20:
@@ -173,10 +179,15 @@ def cmd_diff(a, store):
     for lk, path in ((old, a.old), (new_lock, a.new)):
         if lk.skipped:
             print(f"  warning: {path}: {len(lk.skipped)} requirement line(s) without an exact pin were not checked, e.g. {clean(lk.skipped[0])!r}", file=sys.stderr)
+    axis = gate.open_axis_change(old, new_lock)
+    if axis:
+        print(f"  inconclusive: {axis}", file=sys.stderr)
+    if gap:
+        print(f"  inconclusive: {len(gap)} version(s) in the candidate were never checked against the feed, e.g. {clean(gap[0].split(':', 1)[-1])}. Run again with --sync to query osv.dev for them.", file=sys.stderr)
     if a.fail_on_new and new:
         sys.exit(1)
-    if a.fail_on_new and new_lock.skipped:
-        sys.exit(2)  # the candidate has dependencies the diff could not see: no clean verdict
+    if a.fail_on_new and (new_lock.skipped or axis or gap):
+        sys.exit(2)  # the diff could not see everything: no clean verdict
 
 
 def cmd_drill(a, store):
@@ -276,7 +287,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("new")
     sp.add_argument("--python", help="target Python for requirements.txt markers, like 3.12 or 3.12.4 (left out: every version counts as possible)")
     sp.add_argument("--platform", choices=["linux", "darwin", "win32"], help="target OS for requirements.txt markers (left out: every OS counts as possible)")
-    sp.add_argument("--fail-on-new", action="store_true", help="exit 1 if the change introduces exposure (CI gate)")
+    sp.add_argument("--fail-on-new", action="store_true", help="exit 1 if the change introduces exposure, 2 if it cannot be fully checked (CI gate)")
+    sp.add_argument("--sync", action="store_true", help="also ask osv.dev about candidate versions the feed never covered (network)")
     sp = add("drill", cmd_drill, "incident drill: treat a package as compromised and list every project that reaches it")
     sp.add_argument("package", help="[ecosystem:]name[@version], like npm:braces or npm:lodash@4.17.15")
     sp.add_argument("--json", action="store_true")

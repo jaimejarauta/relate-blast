@@ -91,7 +91,9 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
         Returns verdict pass, fail or inconclusive with a plain-language reason. A lockfile is compared with the project's
         current one (new findings fail it); a bump checks that exact version against the loaded advisories only. `python` (like 3.12) and `platform`
         (linux, darwin or win32) set the target for requirements.txt markers; left out, every target counts as possible.
-        A candidate that is the very file the graph was scanned from is inconclusive: pass a copy.
+        The baseline is the lockfile as it was scanned. If that file changed on disk since, or the candidate is that same file,
+        the verdict is inconclusive: restore the old file (git show HEAD:<path>), rescan, and pass the edited file as a copy.
+        Versions the feed was never queried for also make it inconclusive; `blast diff OLD NEW --sync` covers them.
         """
         if candidate_lockfile:
             return gate.lockfile_verdict(store, project, candidate_lockfile, python, platform)

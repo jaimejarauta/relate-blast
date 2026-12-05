@@ -149,7 +149,7 @@ button.plain{border:1px solid var(--line);background:#fff;border-radius:4px;padd
 .below{padding-top:20px;padding-bottom:40px;border-top:1px solid var(--line);margin-top:20px}
 .fp{width:100%;max-width:760px;border-collapse:collapse;margin-top:8px}.fp th{color:var(--mut);font-weight:500;font-size:13px;text-align:left;padding:0 12px 6px 0;border-bottom:1px solid var(--line)}
 .fp td{padding:7px 12px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}.fp .n{text-align:right;padding-right:0}.fp td:first-child b{font:600 13px var(--mono)}
-.fp small{display:block;color:var(--mut);font-size:13px}.fp .ver{font:13px var(--mono);white-space:nowrap}.fp .dim{color:var(--mut)}
+.fp .n small{max-width:230px;margin-left:auto}.fp small{display:block;color:var(--mut);font-size:13px}.fp .ver{font:13px var(--mono);white-space:nowrap}.fp .dim{color:var(--mut)}
 details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 .scope{margin:24px 0 0;color:var(--mut);font-size:13px;max-width:80ch}
 .rip{opacity:0;transition:opacity .45s}.rip.in{opacity:1}.edge.rip.in{opacity:.8}.pulse{fill:none;stroke:var(--acc);stroke-width:1.5}
@@ -309,8 +309,8 @@ D.focus.forEach((f,i)=>{const b=document.createElement('button');b.className='ch
 })();
 const pnote=t=>`<p class="mut" style="margin:0 0 6px">${t}</p>`;
 document.getElementById('plan').innerHTML=(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} known ${plural(D.uncovered,'flaw is','flaws are')} not covered by any step.`):'')+(D.plan.length?
- `<table class="fp"><tr><th>Package</th><th>Severity</th><th>Upgrade to</th><th class="n" title="known flaws cleared; those further down are unverified">Clears</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
-  return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td>${badge(s.worst)}</td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to):esc(s.role==='direct dependency'?'direct dependency':'parent package')}</td><td class="n">${s.own+s.downstream}</td></tr>`}).join('')+'</table>'
+ `<table class="fp"><tr><th>Package</th><th>Severity</th><th>Upgrade to</th><th class="n" title="the first number is certain; the larger one depends on the new release dropping vulnerable dependencies">Clears</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
+  return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td>${badge(s.worst)}</td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to):esc(s.role==='direct dependency'?'direct dependency':'parent package')}</td><td class="n">${s.own}${s.downstream?`<small>up to ${s.own+s.downstream} if the new release drops its old dependencies</small>`:''}</td></tr>`}).join('')+'</table>'
  :(D.uncovered?'<p>No safe upgrade is known for '+D.uncovered+' known '+plural(D.uncovered,'flaw','flaws')+'.</p>':'<p>No known flaws found.</p>'));
 if(D.focus.length)drawFocus(Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)));else{g.innerHTML='<text x="20" y="40">No known flaws found.</text>';a1.textContent='No known flaws found.'}
 /* ---------- incident drill (ripple) ---------- */

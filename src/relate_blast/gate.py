@@ -29,8 +29,26 @@ def compare(recs: list[dict], old_path: str, new_path: str, python: str | None =
             for py in pys for pf in pfs]
     key = lambda r: (r["advisory"], r["package"].split("#")[0])
     introduced = {key(r): r for run in runs for r in run[2]}
-    resolved = [r for r in runs[0][3] if all(key(r) in {key(x) for x in run[3]} for run in runs)]
-    return old, new, list(introduced.values()), resolved, min(run[4] for run in runs)
+    # a finding is resolved if some target loses it and no target gains it; unchanged if some target keeps it
+    resolved = {key(r): r for run in runs for r in run[3] if key(r) not in introduced}
+    return old, new, list(introduced.values()), list(resolved.values()), max(run[4] for run in runs)
+
+
+def open_axis_change(old: Lock, new: Lock) -> str | None:
+    """Pins whose marker depends on the CPU or the Python patch version are not told apart by the per-target diff.
+
+    If those markers differ between the two files, a pin may have moved to a target the diff did not look at.
+    """
+    if old.axis_markers == new.axis_markers:
+        return None
+    return ("a marker that depends on the CPU architecture or the Python patch version changed, and the diff cannot tell those targets apart. "
+            "Give the full Python version, like --python 3.12.4, and check the change by hand for the CPU.")
+
+
+def uncovered(store: Store, lock: Lock) -> list[str]:
+    """Candidate package versions the graph does not hold. `advisories sync` only asked about versions in the graph."""
+    have = {r["i"] for r in store.run("MATCH (p:Package) RETURN p.id AS i")}
+    return sorted(i for i in lock.packages if i not in have)
 
 
 def _compare_once(recs: list[dict], old: Lock, new: Lock) -> tuple[Lock, Lock, list, list, int]:
@@ -60,12 +78,18 @@ def lockfile_verdict(store: Store, project: str, candidate: str, python: str | N
     stored = [f for f in rows[0]["l"] or [] if os.path.basename(f) == base]
     if len(stored) != 1:
         return {"verdict": "inconclusive", "reason": f"Project {project!r} has no single stored {base}, so there is nothing to compare against."}
+    hashes = store.run("MATCH (p:Project {name: $n}) RETURN p.hashes AS h", {"n": project})[0]["h"] or []
+    want = dict(zip(rows[0]["l"] or [], hashes)).get(stored[0])
     current = stored[0] if os.path.isabs(stored[0]) else os.path.join(ingest.ROOT, stored[0])
     if not os.path.isfile(current) or not os.path.isfile(candidate):
         return {"verdict": "inconclusive", "reason": "The current or the candidate lockfile is not on disk."}
     if os.path.samefile(current, candidate):
         return {"verdict": "inconclusive", "reason": f"The candidate is the same file the graph was scanned from ({base}), so an in-place edit has no baseline. "
-                "Save the old version first (for example git show HEAD:<path>) and pass the edited file against it with `blast diff`, or pass the edited file as a copy."}
+                "Edit a copy instead, and keep the scanned file as it was."}
+    if want is None or ingest._sha(current) != want:
+        return {"verdict": "inconclusive", "reason": f"The {base} on disk is not the one the graph was scanned from, so it is not a trusted baseline. "
+                "Restore the old version (for example git show HEAD:<path>), rescan the project, then pass the edited file as a copy. "
+                "Or compare two files directly with `blast diff OLD NEW`."}
     old, new, introduced, resolved, _ = compare(recs, current, candidate, python, platform)
     out = {"project": project, "introduced": len(introduced), "resolved": len(resolved), "unchecked_lines": len(new.skipped),
            "new_findings": [{"advisory": r["advisory"], "severity": r["severity"], "package": r["package"].split(":", 1)[-1]}
@@ -75,6 +99,11 @@ def lockfile_verdict(store: Store, project: str, candidate: str, python: str | N
         top = out["new_findings"][0]
         out.update(verdict="fail", reason=f"Fail: the change adds {len(introduced)} new finding(s), the worst {_worst(introduced)}, "
                    f"for example {top['advisory']} on {top['package']}. It removes {len(resolved)}. {scope}")
+    elif (axis := open_axis_change(old, new)):
+        out.update(verdict="inconclusive", reason=f"Inconclusive: {axis} {scope}")
+    elif (gap := uncovered(store, new)):
+        out.update(verdict="inconclusive", reason=f"Inconclusive: {len(gap)} version(s) in the candidate were never checked against the feed (for example {gap[0].split(':', 1)[-1]}). "
+                   f"Run `blast diff OLD NEW --sync` to query osv.dev for them. {scope}")
     elif new.skipped:
         out.update(verdict="inconclusive", reason=f"Inconclusive: {len(new.skipped)} requirement line(s) in the candidate have no exact pin and were not checked. {scope}")
     else:

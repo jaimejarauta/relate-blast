@@ -17,14 +17,10 @@ git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast   # ru
 uv sync --frozen && . .venv/bin/activate    # locked install; the activation line is for macOS/Linux
 # without uv: python3 -m venv .venv && . .venv/bin/activate && pip install -e .
 blast drill npm:braces                 # 1. what if braces were compromised? the three JavaScript projects reach it, none directly
-blast spof --limit 5                   # 2. packages ranked by how widely and how closely projects reach them
-blast shared                           # 3. 12 vulnerable versions are shared by two or more projects
-blast fix --limit 4                    # 4. upgrade plan; steps 3 and 4 (express, lodash) each help several projects
-blast why decode-uri-component         # 5. the chain, five dependencies deep, that a scanner shows as one line
-blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # 6. compare a candidate lockfile
-blast viz -o blast.html && open blast.html     # 7. the interactive graph (xdg-open on Linux)
+blast fix --limit 4                    # 2. upgrade plan; steps 3 and 4 (express, lodash) each help several projects
+blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # 3. compare a candidate lockfile
+blast viz -o blast.html && open blast.html     # 4. the interactive graph (xdg-open on Linux)
 blast cypher                           # the main queries Blast runs
-blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # 8. the three projects that reach one lodash node
 ```
 
 The viewer opens with one question per tab and the answer in a sentence next to the picture, for example "reaches 3 of 5 projects, all through other packages". Pick a package from the list, then click a project to see its chain and the upgrade path. The Incident drill tab does the same for `blast drill`: pick one of the most widely reached packages (`blast drill` covers any other) and a ripple spreads out hop by hop to every project that reaches it, with the "3 of 5" count and the shortest chains. `docs/blast-demo.html` is a prebuilt copy that you can open directly.
@@ -109,6 +105,10 @@ The graph has this shape:
 
 ```bash
 blast stats                       # what is in data/blast.rl
+blast spof --limit 5              # packages ranked by how widely and how closely projects reach them
+blast shared                      # 12 vulnerable versions are shared by two or more projects
+blast why decode-uri-component    # the chain, five dependencies deep, that a scanner shows as one line
+blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # the three projects that reach one lodash node
 blast exposure --min-severity HIGH --limit 12
 blast why lodash                  # why is it in my projects?
 blast check qs                    # before you change a dependency
@@ -123,6 +123,8 @@ blast --db my.rl exposure
 ```
 
 `advisories sync` queries the free osv.dev API. It sends the ecosystem, name and version of every package in the store, so skip it for private dependency lists.
+
+It only asks about versions the store holds. A candidate lockfile can contain versions the feed never covered, so `blast diff` and the MCP gate say "inconclusive" for them, and `--fail-on-new` exits with 2 instead of passing. Run `blast diff OLD NEW --sync` to ask osv.dev about those versions too. That sends their names and versions.
 
 ### Sample output
 
@@ -241,7 +243,7 @@ The tests cover the parsers on real lockfiles, version ranges, path and diamond 
 - **Matching.** Blast matches advisories by package version. It does not check whether your code reaches the vulnerable function, so "exposed" means a vulnerable version is in the dependency graph. It sees only the advisories that are loaded. A version that was never queried against OSV can hide an advisory.
 - **Depth.** Chains deeper than 64 edges are not followed, so "reaches" means reachable within that depth.
 - **Fix plan.** The plan is a heuristic, not a minimal set. "Downstream" counts depend on a new release dropping the vulnerable dependency, which Blast does not verify. A newer advisory can reopen a recommended version later.
-- **Diff.** `blast diff` compares two lockfiles, not a single upgrade. The sample candidate changes several packages at once, so it is not the plan's single bump.
+- **Diff.** `blast diff` compares two lockfiles, not a single upgrade. It checks each OS and Python minor version on its own. If a `requirements.txt` marker that depends on the CPU or the Python patch version changes, the diff is inconclusive, because it cannot tell those targets apart. Pass the full version, like `--python 3.12.4`, to settle the patch version. The MCP gate also needs a trusted baseline: it compares against the lockfile as it was scanned, and says "inconclusive" if that file has changed since. The sample candidate changes several packages at once, so it is not the plan's single bump.
 - **Chains.** `blast why` returns one shortest chain per project and package, not every chain.
 - **Lockfile formats.** In `requirements.txt`, a pin whose marker is false is treated as not installed. Markers are evaluated for the target you give with `--python` (3.12 or 3.12.4) and `--platform` (linux, darwin or win32). Anything you leave out counts as possible, so the gate fails closed: a pin that could apply on some target is kept. `uv.lock` environment markers are ignored, so Blast combines every locked branch and a package installed on one platform only still counts. Poetry edges link to every locked version of a dependency name, because constraints are not evaluated. Cargo identity ignores the registry or git source. npm workspaces are ignored, though peer dependencies are followed. `package-lock.json` version 1 is unsupported.
 - **Versions.** Version comparison is a compact comparator, not a full semver or PEP 440 implementation. Pre-release edge cases may differ.

@@ -20,16 +20,14 @@ Blast loads every lockfile you own into one local graph, so you can see which pr
 
 Scanners such as `npm audit`, `pip-audit` and Dependabot work one project at a time. Servers such as GUAC and Dependency-Track look across projects, but they need SBOMs and a running service. Blast needs neither, and it can answer "what if this package were compromised tomorrow?" before any advisory exists. It does not find more flaws than those tools: its advisory data overlaps with theirs, and it matches by package version.
 
-It answers the questions that need every project in one place.
+The main result is that one question, "what does this package reach?", takes one command, even before an advisory exists. Four answers show it best.
 
-- **What if this package were compromised?** `blast drill npm:braces` lists every project that reaches `braces`, direct or transitive, with the shortest chain. In the demo, three of the five projects reach it, all two levels down. No advisory is needed, so you can run it the day a package is reported hijacked. (`blast drill`)
-- **Which projects share a vulnerable package?** In the demo, one `lodash` version is reached by three of the five projects. (`blast shared`)
-- **Why is a project exposed?** Blast prints the shortest chain, for example `legacy-build -> webpack-dev-server -> ... -> decode-uri-component`, five dependencies deep. (`blast why`)
+- **What if this package were compromised?** `blast drill npm:braces` lists every project that reaches `braces`, direct or transitive, with the shortest chain. In the demo, three of the five projects reach it, all two levels down. (`blast drill`)
 - **Which upgrades matter most?** A greedy plan ranks upgrades by how many exposures they could clear. In the demo, the first four steps could clear about two thirds of all exposures. A parent package only clears what sits below it if its new release drops the vulnerable dependency, and Blast cannot check that. (`blast fix`)
-- **Does a lockfile change make things worse?** Blast compares a candidate lockfile with the current one. The demo candidate removes 23 findings and adds 36, mostly in `axios`. A finding is one advisory on one package version. With `--fail-on-new` the command exits with an error when any new affected version appears, so CI can block the change.
+- **Does a lockfile change make things worse?** Blast compares a candidate lockfile with the current one. The demo candidate removes 23 findings and adds 36, mostly in `axios`. With `--fail-on-new` the command exits with an error when a new affected version appears, so CI can block the change. It also says "inconclusive" when it cannot check everything, for example when the candidate holds versions the advisory feed never covered. `--sync` asks osv.dev about those.
 - **Can a coding agent ask first?** An MCP server lets an agent run the drill, check a package, or ask for a pass or fail on a candidate lockfile before it commits. We point judges at its read-only mode, which cannot change the store.
-- **What is concentrated?** `blast spof` ranks packages by how widely and how closely projects reach them, so a package that two projects use directly can rank above one that three projects bury deep. It counts package concentration only, not maintainers.
-- **What does it look like?** `blast viz` writes an offline page that answers "which of your projects does this package reach?" in a sentence, with the package in the middle and the chains to your projects around it. Its Incident drill tab ripples out from one of the most widely reached packages, hop by hop, to the projects that reach it.
+
+The command line also answers which projects share a vulnerable package (`blast shared`), why a project is exposed (`blast why`), and which packages are most concentrated (`blast spof`). `blast viz` writes an offline page that shows the answers as a picture.
 
 Blast knows only the advisories it has loaded, and it matches by version, not by whether your code calls the vulnerable function. Its upgrade targets are advisory-reported versions, re-checked against every loaded advisory for that package.
 

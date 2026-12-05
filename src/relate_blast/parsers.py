@@ -31,6 +31,7 @@ class Lock:
     direct: dict[str, bool] = field(default_factory=dict)  # id -> is_dev
     skipped: list[str] = field(default_factory=list)  # requirement lines that carry no exact pin (the diff gate cannot vouch for them)
     markers: str = ""  # every PEP 508 marker seen in a requirements file, so a gate knows which targets matter
+    axis_markers: set = field(default_factory=set)  # (name, marker) of lines whose marker depends on the CPU or the Python patch version
     target: tuple = (None, None)  # (python, platform) the file was read for
     auto_name: bool = False  # project name derived from the directory (may collide: ingest disambiguates)
 
@@ -312,6 +313,8 @@ def parse_requirements(path: str, project: str, python: str | None = None, platf
         m = _PIN.match(line)
         if m:
             lock.markers += " " + (m.group(3) or "")
+            if m.group(3) and (re.search(r"platform_machine", m.group(3)) or (not (python or "").count(".") == 2 and re.search(r"python_full_version|implementation_version", m.group(3)))):
+                lock.axis_markers.add((m.group(1).lower().replace("_", "-"), " ".join(m.group(3).split())))
             try:
                 active = _marker_active(m.group(3), python, platform) if m.group(3) else True
             except InvalidMarker:

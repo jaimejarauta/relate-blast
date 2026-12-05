@@ -550,6 +550,7 @@ def test_diff_counts_an_extra_affected_version_of_a_known_advisory(tmp_path, cap
                                          "severity": "HIGH", "summary": "bad", "ranges": [{"introduced": "0", "fixed": "4.18.0"}], "versions": []}])
     old = _npm_lock(tmp_path / "old", {"lodash": "4.17.15"})
     new = _npm_lock(tmp_path / "new", {"lodash": "4.17.15", "wrapper": "1.0.0"}, {"wrapper": ("lodash", "4.17.21")})
+    ingest.scan_paths(Store(db), [str(tmp_path / "old")])
     cli.main(["--db", db, "diff", old, old, "--fail-on-new"])  # identical lockfiles pass
     with pytest.raises(SystemExit) as e:
         cli.main(["--db", db, "diff", old, new, "--fail-on-new"])
@@ -1019,3 +1020,50 @@ def test_rescan_reads_the_sibling_lockfile_for_the_same_target(tmp_path):
     assert count() == 0
     ingest.scan_paths(s, [str(tmp_path / "package-lock.json")], project="app", platform="linux")
     assert count() == 0
+
+
+def test_gate_refuses_a_baseline_that_was_edited_after_the_scan(tmp_path):
+    """Copying an already-edited lockfile must not compare it with itself."""
+    import shutil
+    from relate_blast import gate
+    db = _pillow_feed(tmp_path)
+    s = Store(db)
+    (tmp_path / "app").mkdir()
+    lock = tmp_path / "app" / "requirements.txt"
+    lock.write_text("pillow==10.0.0\n")
+    ingest.scan_paths(s, [str(tmp_path / "app")], project="app")
+    lock.write_text("pillow==9.5.0\n")  # edited in place after the scan
+    (tmp_path / "copy").mkdir()
+    shutil.copy(lock, tmp_path / "copy" / "requirements.txt")
+    v = gate.lockfile_verdict(s, "app", str(tmp_path / "copy" / "requirements.txt"))
+    assert v["verdict"] == "inconclusive" and "not the one the graph was scanned from" in v["reason"]
+
+
+def test_diff_is_inconclusive_when_a_pin_moves_between_cpus(tmp_path):
+    from relate_blast import cli
+    db = _pillow_feed(tmp_path)
+    for d, cpu in (("old", "x86_64"), ("new", "arm64")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "requirements.txt").write_text(f'pillow==9.5.0 ; platform_machine == "{cpu}"\n')
+    ingest.scan_paths(Store(db), [str(tmp_path / "new")], platform="linux", python="3.12")  # so the versions are covered
+    old, new = str(tmp_path / "old" / "requirements.txt"), str(tmp_path / "new" / "requirements.txt")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--platform", "linux", "--python", "3.12"])
+    assert e.value.code == 2
+
+
+def test_diff_is_inconclusive_for_versions_the_feed_never_covered(tmp_path, monkeypatch):
+    from relate_blast import cli
+    db = _pillow_feed(tmp_path)
+    for d, v in (("old", "10.0.0"), ("new", "10.1.0")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "requirements.txt").write_text(f"pillow=={v}\n")
+    ingest.scan_paths(Store(db), [str(tmp_path / "old")])
+    old, new = str(tmp_path / "old" / "requirements.txt"), str(tmp_path / "new" / "requirements.txt")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new"])
+    assert e.value.code == 2
+    seen = []
+    monkeypatch.setattr(advisories, "fetch_osv", lambda t: seen.append(t) or [])
+    cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--sync"])  # asked osv.dev, nothing found
+    assert seen == [[("PyPI", "pillow", "10.1.0")]]

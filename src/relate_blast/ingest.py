@@ -114,9 +114,14 @@ def _keep_other_lockfiles(db, locks: list[Lock]) -> None:
     Their stored paths are parsed from disk and added to the batch; if one is gone the rescan is refused
     rather than silently dropping its packages.
     """
+    names = sorted({lk.project for lk in locks})
+    kept = {r["n"]: (r["py"] or None, r["pf"] or None) for r in db.execute("MATCH (p:Project) RETURN p.name AS n, p.python AS py, p.platform AS pf")}
+    for i, lk in enumerate(locks):  # no target given: reuse the one the project was last scanned for
+        if lk.target == (None, None) and kept.get(lk.project, (None, None)) != (None, None):
+            locks[i] = parse_lockfile(lk.lockfile, lk.project, *kept[lk.project])
     have = {_key(lk.lockfile) for lk in locks}
     target = next((lk.target for lk in locks if lk.target != (None, None)), (None, None))  # siblings are read for the same target
-    for name in sorted({lk.project for lk in locks}):
+    for name in names:
         for r in db.execute("MATCH (p:Project {name: $n}) RETURN p.lockfiles AS l", {"n": name}):
             for stored in r["l"] or []:
                 if _norm(stored) in have:
@@ -124,25 +129,34 @@ def _keep_other_lockfiles(db, locks: list[Lock]) -> None:
                 path = stored if os.path.isabs(stored) else os.path.join(ROOT, stored)
                 if not os.path.isfile(path):
                     raise ValueError(f"project {name} also holds {os.path.basename(stored)} in {os.path.dirname(stored) or '.'}, which is no longer on disk; rescan the whole project or scan it under another name")
-                locks.append(parse_lockfile(path, name, *target))
+                locks.append(parse_lockfile(path, name, *(target if target != (None, None) else kept.get(name, target))))
                 have.add(_norm(stored))
+
+
+def _sha(path: str) -> str:
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:  # a lockfile that is not on disk has no baseline to compare
+        return ""
 
 
 def _write(db, locks: list[Lock]) -> int:
     """Replace the named projects with these lockfiles, drop unreachable packages, relink advisories."""
     for name in {lk.project for lk in locks}:
+        tgt = next((lk.target for lk in locks if lk.project == name and lk.target != (None, None)), (None, None))
         db.execute(
             "MATCH (p:Project {name: $n}) OPTIONAL MATCH (p)-[r:DIRECT]->() DELETE r", {"n": name}
         )
         db.execute("MATCH ()-[r:DEPENDS_ON {project: $n}]->() DELETE r", {"n": name})
         db.execute(
-            "MERGE (p:Project {name: $n}) SET p.scanned_at = $t, p.lockfiles = [], p.dirs = []",
-            {"n": name, "t": int(time.time())},
+            "MERGE (p:Project {name: $n}) SET p.scanned_at = $t, p.lockfiles = [], p.dirs = [], p.hashes = [], p.python = $py, p.platform = $pf",
+            {"n": name, "t": int(time.time()), "py": tgt[0] or "", "pf": tgt[1] or ""},
         )
     for lk in locks:
         db.execute(
-            "MATCH (p:Project {name: $n}) SET p.lockfiles = p.lockfiles + [$f], p.dirs = p.dirs + [$d]",
-            {"n": lk.project, "f": _key(lk.lockfile), "d": os.path.dirname(_key(lk.lockfile))},
+            "MATCH (p:Project {name: $n}) SET p.lockfiles = p.lockfiles + [$f], p.dirs = p.dirs + [$d], p.hashes = p.hashes + [$h]",
+            {"n": lk.project, "f": _key(lk.lockfile), "d": os.path.dirname(_key(lk.lockfile)), "h": _sha(lk.lockfile)},
         )
         pk = [
             {"id": i, "name": n, "version": v, "eco": lk.ecosystem} for i, (n, v) in lk.packages.items()
