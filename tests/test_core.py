@@ -1889,3 +1889,119 @@ def test_gate_reads_records_and_coverage_in_one_snapshot(tmp_path, monkeypatch):
 def test_viewer_says_the_drill_ignores_the_project_filter(tiny):
     assert "not only app" in viz.build(tiny, project="app")
     assert "not only" not in viz.build(tiny)
+
+
+def _npm_feed(tmp_path):
+    db = str(tmp_path / "npm.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-t", "aliases": [], "ecosystem": "npm", "package": "foo", "severity": "HIGH", "summary": "x",
+                                         "ranges": [{"introduced": "0", "fixed": "9"}], "versions": []}], ["npm:foo@1.0.0", "npm:bar@1.0.0"])
+    return db
+
+
+def test_npm_affected_pin_moved_from_dev_to_production_is_inconclusive(tmp_path):
+    db = _npm_feed(tmp_path)
+    mk = lambda n, role: _write_json(tmp_path, n, "package-lock.json", {"lockfileVersion": 3, "packages": {
+        "": {role: {"foo": "1.0.0"}}, "node_modules/foo": {"version": "1.0.0"}}})
+    assert _diff_code(db, mk("o", "devDependencies"), mk("n", "dependencies")) == 2
+
+
+def test_npm_new_clean_dependency_passes(tmp_path):
+    db = _npm_feed(tmp_path)
+    old = _write_json(tmp_path, "o", "package-lock.json", {"lockfileVersion": 3, "packages": {"": {"devDependencies": {"foo": "1.0.0"}}, "node_modules/foo": {"version": "1.0.0"}}})
+    new = _write_json(tmp_path, "n", "package-lock.json", {"lockfileVersion": 3, "packages": {"": {"devDependencies": {"foo": "1.0.0"}, "dependencies": {"bar": "1.0.0"}},
+                      "node_modules/foo": {"version": "1.0.0"}, "node_modules/bar": {"version": "1.0.0"}}})
+    assert _diff_code(db, old, new) == 0
+
+
+def _uv_lock(tmp_path, n, root, rest=""):
+    (tmp_path / n).mkdir()
+    (tmp_path / n / "uv.lock").write_text('version = 1\n[[package]]\nname = "app"\nversion = "0.1"\nsource = { virtual = "." }\n' + root + rest)
+    return str(tmp_path / n / "uv.lock")
+
+
+_SIX = '[[package]]\nname = "six"\nversion = "1.0"\nsource = { registry = "x" }\n'
+_PIL = '[[package]]\nname = "pillow"\nversion = "9.5.0"\nsource = { registry = "x" }\n'
+
+
+def test_uv_extra_that_pulls_an_affected_package_into_production_is_inconclusive(tmp_path):
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0", "PyPI:six@1.0"])
+    six = '[[package]]\nname = "six"\nversion = "1.0"\nsource = { registry = "x" }\n[package.optional-dependencies]\nimg = [{ name = "pillow" }]\n'
+    dev = '[package.dev-dependencies]\ndev = [{ name = "pillow" }]\n'
+    old = _uv_lock(tmp_path, "o", 'dependencies = [{ name = "six" }]\n' + dev, six + _PIL)
+    new = _uv_lock(tmp_path, "n", 'dependencies = [{ name = "six", extra = ["img"] }]\n' + dev, six + _PIL)
+    assert _diff_code(db, old, new) == 2
+
+
+def test_uv_workspace_member_dependencies_are_in_the_graph(tmp_path):
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0", "PyPI:six@1.0"])
+    member = '[[package]]\nname = "m"\nversion = "0.1"\nsource = {{ editable = "packages/m" }}\ndependencies = [{}]\n'
+    old = _uv_lock(tmp_path, "o", 'dependencies = [{ name = "six" }]\n', _SIX + member.format('{ name = "six" }'))
+    new = _uv_lock(tmp_path, "n", 'dependencies = [{ name = "six" }]\n', _SIX + _PIL + member.format('{ name = "pillow" }'))
+    assert _diff_code(db, old, new) == 1
+
+
+def test_uv_and_poetry_new_clean_root_dependency_passes(tmp_path):
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0", "PyPI:six@1.0"])
+    old = _uv_lock(tmp_path, "o", 'dependencies = [{ name = "pillow" }]\n', _PIL)
+    new = _uv_lock(tmp_path, "n", 'dependencies = [{ name = "pillow" }, { name = "six" }]\n', _PIL + _SIX)
+    assert _diff_code(db, old, new) == 0
+    assert _diff_code(db, _poetry(tmp_path, "po", ["pillow"]), _poetry(tmp_path, "pn", ["pillow", "six"])) == 0
+
+
+def test_incomplete_scan_is_reported_by_later_reads(tmp_path, capsys):
+    import asyncio
+    from relate_blast import cli
+    from relate_blast.mcp_server import make_server
+    p = _write_json(tmp_path, "ws", "package-lock.json", {"lockfileVersion": 3, "packages": {
+        "": {"workspaces": ["pkgs/*"], "dependencies": {"foo": "1.0.0"}}, "node_modules/foo": {"version": "1.0.0"},
+        "node_modules/m": {"resolved": "pkgs/m", "link": True}, "pkgs/m": {"version": "1.0.0"}}})
+    db = str(tmp_path / "s.rl")
+    cli.main(["--db", db, "scan", os.path.dirname(p)])
+    capsys.readouterr()
+    cli.main(["--db", db, "drill", "npm:foo"])
+    assert "incomplete" in capsys.readouterr().err
+    out = json.dumps(asyncio.run(make_server(db, read_only=True).call_tool("incident_drill", {"package": "npm:foo"})), default=str)
+    assert "workspaces" in out
+
+
+def test_equivalent_pypi_versions_are_one_version_in_drill_exposure_and_plan(tmp_path):
+    from relate_blast import reach
+    s = Store(":memory:")
+    ingest.scan_paths(s, [_reqs(tmp_path, "a", "PyYAML==5.3\n")], project="a")
+    ingest.scan_paths(s, [_reqs(tmp_path, "b", "pyyaml==5.3.0\n")], project="b")
+    assert reach.drill(s, "pyyaml@5.3")["total_projects"] == 2
+    assert {w["project"] for w in analysis.why(s, "pyyaml@5.3")} == {"a", "b"}
+    ingest.scan_paths(s, [_reqs(tmp_path, "c1", "PyYAML==5.3\n"), _reqs(tmp_path, "c2", "pyyaml==5.3.0\n")], project="c")
+    advisories.load_records(s, [{"id": "GHSA-yaml", "aliases": [], "ecosystem": "PyPI", "package": "pyyaml", "severity": "HIGH",
+                                 "summary": "bad", "ranges": [{"introduced": "0", "fixed": "5.4"}], "versions": []}], [])
+    rows = analysis.summarize(analysis.exposure(s, "c"))
+    assert len(rows) == analysis.fix_plan(s, "c")["exposed_items"] == 1
+
+
+def test_exposure_refuses_a_store_with_no_feed(tmp_path):
+    from relate_blast import cli
+    ingest.scan_paths(Store(str(tmp_path / "nofeed.rl")), [_reqs(tmp_path, "a", "foo==1\n")])
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", str(tmp_path / "nofeed.rl"), "exposure", "--json"])
+    assert e.value.code == 2
+
+
+def test_bump_verdict_reads_records_and_coverage_in_one_snapshot(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from relate_blast import gate
+    db = _feed(tmp_path, ["PyPI:foo@20"], pkgs=("foo",))
+    ingest.scan_paths(Store(db), [_reqs(tmp_path, "a", "foo==1\n")], project="a")
+    inside, seen, snap = [0], [], Store.snapshot
+
+    @contextmanager
+    def counting(self):
+        inside[0] += 1
+        with snap(self):
+            yield
+        inside[0] -= 1
+    monkeypatch.setattr(Store, "snapshot", counting)
+    for name in ("export_records", "queried"):
+        orig = getattr(advisories, name)
+        monkeypatch.setattr(advisories, name, lambda s, _o=orig, _n=name: (seen.append((_n, inside[0] > 0)), _o(s))[1])
+    assert gate.bump_verdict(Store(db), "a", "foo@20")["verdict"] == "pass"
+    assert seen and all(ok for _, ok in seen)

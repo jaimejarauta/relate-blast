@@ -191,13 +191,14 @@ def _write(db, locks: list[Lock]) -> int:
         )
         db.execute("MATCH ()-[r:DEPENDS_ON {project: $n}]->() DELETE r", {"n": name})
         db.execute(
-            "MERGE (p:Project {name: $n}) SET p.scanned_at = $t, p.lockfiles = [], p.dirs = [], p.hashes = [], p.python = $py, p.platform = $pf",
+            "MERGE (p:Project {name: $n}) SET p.scanned_at = $t, p.lockfiles = [], p.dirs = [], p.hashes = [], p.incomplete = [], p.python = $py, p.platform = $pf",
             {"n": name, "t": int(time.time()), "py": tgt[0] or "", "pf": tgt[1] or ""},
         )
     for lk in locks:
         db.execute(
-            "MATCH (p:Project {name: $n}) SET p.lockfiles = p.lockfiles + [$f], p.dirs = p.dirs + [$d], p.hashes = p.hashes + [$h]",
-            {"n": lk.project, "f": _key(lk.lockfile), "d": os.path.dirname(_key(lk.lockfile)), "h": _sha(lk.lockfile)},
+            "MATCH (p:Project {name: $n}) SET p.lockfiles = p.lockfiles + [$f], p.dirs = p.dirs + [$d], p.hashes = p.hashes + [$h], p.incomplete = p.incomplete + $w",
+            {"n": lk.project, "f": _key(lk.lockfile), "d": os.path.dirname(_key(lk.lockfile)), "h": _sha(lk.lockfile),
+             "w": [f"{_key(lk.lockfile)}: {lk.unsupported}"] if lk.unsupported else []},
         )
         pk = [
             {"id": i, "name": n, "version": v, "eco": lk.ecosystem} for i, (n, v) in lk.packages.items()
@@ -244,6 +245,11 @@ def _prune(db) -> None:
     dead = [r["id"] for r in db.execute("MATCH (p:Package) RETURN p.id AS id") if r["id"] not in seen]
     for ch in _chunks(dead):
         db.execute("UNWIND $ids AS i MATCH (p:Package {id: i}) DETACH DELETE p", {"ids": ch})
+
+
+def incomplete(store: Store) -> list[str]:
+    """Why stored graphs are known to omit packages (saved at scan time), so a later clean report is not read as proof."""
+    return [f"{r['n']}: {w}" for r in store.run("MATCH (p:Project) RETURN p.name AS n, p.incomplete AS w ORDER BY n") for w in r["w"] or []]
 
 
 def scan_paths(store: Store, paths: list[str], project: str | None = None, python: str | None = None, platform: str | None = None) -> dict:

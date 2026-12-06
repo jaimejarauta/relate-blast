@@ -20,20 +20,20 @@ If you keep several projects, the useful security questions cover all of them. W
 ### What it does
 In the demo, with `blast drill npm:braces`, three of the five projects reach it, all two levels down, and Blast prints the shortest chain for each.
 
-To do that, Blast loads the lockfiles you have (npm, uv, Poetry, pinned `requirements.txt` and Cargo) into one local graph. A lockfile is the file that pins every package version a project installs. The graph is one Relate file, joined with public advisory data from OSV. Projects depend on packages, packages depend on other packages, and advisories affect package versions. We call a vulnerable version that sits anywhere in a project's dependency graph an exposure. We count each advisory once per affected package version and project.
+To do that, Blast loads the lockfiles you have (npm, uv, Poetry, pinned `requirements.txt` and Cargo) into one local graph, joined with public advisory data from OSV. A lockfile pins every package version a project installs. We call a vulnerable version anywhere in a project's dependency graph an exposure.
 
 Blast needs no SBOMs and no server, and it answers questions across all your projects at once. Scanners such as `npm audit`, `pip-audit` and Dependabot work one project at a time. Blast does not find more flaws than they do: its advisory data overlaps with theirs and it matches by package version.
 
 - **Which upgrades matter most?** The plan suggests upgrades that could fix the most serious problems first. In the demo, the first four steps could clear about two thirds of all exposures. A parent package only clears what sits below it if its new release drops the vulnerable dependency, and Blast cannot check that, or whether a project can install the suggested version. (`blast fix`)
 - **Does a lockfile change make things worse?** Blast compares a candidate lockfile with the current one. The demo candidate removes some findings and adds more, most of them in `axios`. With `--fail-on-new` the command exits with an error when a new affected version appears, so CI can block the change. It says "inconclusive" when it cannot check everything, for example when the candidate holds versions the advisory feed never covered or an npm workspace it cannot read. `--sync` asks osv.dev about those versions and saves the answers in the store you chose.
-- **Can a coding agent ask first?** An MCP server lets an agent run the drill, check a package, or ask for a pass or fail on a candidate lockfile before it commits. We point judges at its read-only mode, which cannot change the store.
+- **Can a coding agent ask first?** An MCP server lets an agent run the drill, check a package, or ask about a candidate lockfile before it commits. The answer is pass, fail or inconclusive. We point judges at its read-only mode, which cannot change the store.
 
 The command line also answers which projects share a vulnerable package (`blast shared`), why a project is exposed (`blast why`), and which packages are most concentrated (`blast spof`). `blast viz` writes an offline page that shows the answers as a picture.
 
 Blast knows only the advisories it has loaded, and it matches by version, not by whether your code calls the vulnerable function. Its upgrade targets are advisory-reported versions, re-checked against every loaded advisory for that package.
 
 ### How we built it with Relate
-Everything lives in one Relate file, `data/blast.rl`, committed to the repository. Exposure, chains, sharing and the upgrade plan start from Cypher paths that walk backwards from an advisory, so the search begins at a few nodes rather than the whole graph. Each dependency edge records its project, so one project's `node_modules` tree cannot leak into another. No language model, API key or server is needed, so judges can run everything offline.
+The graph lives in one Relate file, `data/blast.rl`, committed to the repository. Exposure, sharing and the upgrade plan start from Cypher paths that walk backwards from an advisory, so the search begins at a few nodes rather than the whole graph. `blast why` starts from the named package, and the drill walks outward from each project. Each dependency edge records its project, so one project's `node_modules` tree cannot leak into another. No language model, API key or server is needed, so judges can run everything offline.
 
 ### Challenges
 Turning npm's nested `node_modules` and uv's multi-version packages into correct dependency edges. Keeping the upgrade plan honest: a package counts only if it sits on every path to the vulnerable version, exposures with no released fix are listed separately, and a suggested version is re-checked because another advisory can reopen it.

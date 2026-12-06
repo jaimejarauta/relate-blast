@@ -11,7 +11,7 @@ from __future__ import annotations
 import html
 import json
 
-from . import analysis, reach
+from . import advisories, analysis, ingest, reach
 from .advisories import sev_rank
 from .store import Store
 from .versions import vkey
@@ -436,6 +436,10 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
     sub = (f"This page covers the packages with known flaws" + (f" in {project}" if project else " across all projects") +
            f". The first picture shows the {min(MAX_FOCUS, len(adv))} that matter most, with up to {MAX_FOCUS_PATHS} chains each. "
            "The tables show the most severe items only (the plan stops at eight steps); the command line lists everything.")
+    if not advisories.has_feed(store):
+        sub += " No advisory feed is loaded, so an empty page proves nothing."
+    if gaps := ingest.incomplete(store):
+        sub += f" The graph is incomplete, so a clean answer is not proof: {'; '.join(gaps)}."
     return (
         TEMPLATE.replace("__SUBTITLE__", html.escape(sub))
         .replace("__CYPHER__", analysis.EXPOSURE_CYPHER.strip().replace("<", "&lt;"))

@@ -6,7 +6,7 @@ import os
 
 from mcp.server.fastmcp import FastMCP
 
-from . import analysis, gate, ingest, reach
+from . import advisories, analysis, gate, ingest, reach
 from .store import DEFAULT_DB, Store
 
 ROW_LIMIT = 50
@@ -35,6 +35,14 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
     store = Store(db_path)
     mcp = FastMCP("relate-blast")
 
+    def _note(out: dict, feed: bool = False) -> dict:
+        """Say when the answer may be incomplete: a graph known to omit packages, or (for advisory reports) no feed loaded."""
+        if gaps := ingest.incomplete(store):
+            out["incomplete"] = gaps
+        if feed and not advisories.has_feed(store):
+            out["warning"] = "No advisory feed is loaded, so an empty result proves nothing. Load one first."
+        return out
+
     @mcp.tool()
     def list_projects() -> dict:
         """List scanned projects with package counts and how many advisories reach them."""
@@ -47,7 +55,7 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
             # scans outside the checkout are stored with absolute paths; agents only get the file name
             r["lockfiles"] = [f if not os.path.isabs(f) else os.path.basename(f) for f in r["lockfiles"] or []]
             r["exposures"] = sum(1 for e in exp if e["project"] == r["project"])
-        return {"projects": rows, "graph": store.counts()}
+        return _note({"projects": rows, "graph": store.counts()})
 
     @mcp.tool()
     def exposure_report(project: str | None = None, min_severity: str | None = None) -> dict:
@@ -61,17 +69,17 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
             | {"shortest_chain": min(r["chains"], key=len)}
             for r in rows
         ]
-        return _cap(slim)
+        return _note(_cap(slim), feed=True)
 
     @mcp.tool()
     def fix_plan(project: str | None = None, min_severity: str | None = None) -> dict:
         """Greedy (heuristic) plan: upgrades ranked by potential exposure covered in this snapshot. `no_fix` counts exposures with no released fix."""
-        return analysis.fix_plan(store, project, min_severity)
+        return _note(analysis.fix_plan(store, project, min_severity), feed=True)
 
     @mcp.tool()
     def shared_exposure() -> dict:
         """Vulnerable package versions present in several projects at once: the same package version is in each of those projects."""
-        return _cap(analysis.shared_exposure(store), narrow="the command line lists them all")
+        return _note(_cap(analysis.shared_exposure(store), narrow="the command line lists them all"), feed=True)
 
     @mcp.tool()
     def check_blast_radius(package: str, ecosystem: str | None = None) -> dict:
@@ -79,12 +87,12 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
 
         ecosystem: npm | PyPI | crates.io (optional).
         """
-        return analysis.blast_radius(store, package, ecosystem)
+        return _note(analysis.blast_radius(store, package, ecosystem), feed=True)
 
     @mcp.tool()
     def incident_drill(package: str) -> dict:
         """What if this package were compromised? Every project that reaches `[ecosystem:]name[@version]`, direct or transitive, with its shortest chain. Needs no advisory."""
-        return reach.drill(store, package)
+        return _note(reach.drill(store, package))
 
     @mcp.tool()
     def check_lockfile_change(project: str, candidate_lockfile: str | None = None, bump: str | None = None, python: str | None = None, platform: str | None = None) -> dict:
@@ -106,7 +114,7 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
     @mcp.tool()
     def why_package(package: str, project: str | None = None) -> dict:
         """Shortest dependency chain(s) explaining why `name` or `name@version` is in a project."""
-        return _cap(analysis.why(store, package, project), narrow="narrow with project=")
+        return _note(_cap(analysis.why(store, package, project), narrow="narrow with project="))
 
     if not read_only:
         @mcp.tool()

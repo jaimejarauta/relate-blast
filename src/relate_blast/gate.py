@@ -58,6 +58,10 @@ def open_axis_change(old: Lock, new: Lock) -> str | None:
     deep = next((lk for lk in (old, new) if _depth(lk) >= analysis.MAX_DEPTH), None)
     if deep:
         return f"a dependency chain is {analysis.MAX_DEPTH} steps deep or more, and the graph does not follow chains that long."
+    moved = sorted(n for n in old.root_groups.keys() & new.root_groups.keys() if old.root_groups[n] != new.root_groups[n])
+    if moved:  # a new or removed dependency is an ordinary change; only a change of install group or extras is unmodelled
+        return (f"{moved[0]} moved to another install group or asks for other extras (for example from dev to production), "
+                "and the diff does not tell install groups apart. Check that change by hand.")
     if old.axis_markers == new.axis_markers:
         return None
     return ("a marker that depends on the CPU, the Python patch version, the Python implementation or a platform-specific branch changed, "
@@ -166,6 +170,11 @@ def bump_verdict(store: Store, project: str, spec: str) -> dict:
 
     Only the named version is checked. What the new version pulls in needs a candidate lockfile.
     """
+    with store.snapshot():  # records and coverage from one view, as in lockfile_verdict
+        return _bump_verdict(store, project, spec)
+
+
+def _bump_verdict(store: Store, project: str, spec: str) -> dict:
     eco, name, ver = split_package(spec)
     if not ver:
         return {"verdict": "inconclusive", "reason": "Give the bump as name@version."}

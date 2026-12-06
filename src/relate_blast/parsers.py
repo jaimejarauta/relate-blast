@@ -34,6 +34,7 @@ class Lock:
     axis_markers: set = field(default_factory=set)  # (name, marker, version) of lines whose marker depends on the CPU or the Python patch version
     target: tuple = (None, None)  # (python, platform) the file was read for
     unsupported: str = ""  # why the graph is known to be incomplete (npm workspaces), so a gate cannot call a clean diff safe
+    root_groups: dict = field(default_factory=dict)  # normalised name -> install groups a project's own dependency sits in (with requested extras)
     auto_name: bool = False  # project name derived from the directory (may collide: ingest disambiguates)
 
 
@@ -121,6 +122,9 @@ def parse_npm(path: str, project: str) -> Lock:
                 continue
             if key == "":
                 lock.direct[tgt] = d in devs and d not in deps
+                for role in ("dependencies", "optionalDependencies", "peerDependencies", "devDependencies"):
+                    if d in meta.get(role, {}):
+                        _root_group(lock, d, role)
             else:
                 lock.edges.add((ids[key], tgt))
     return lock
@@ -143,7 +147,7 @@ def parse_uv(path: str, project: str) -> Lock:
     roots = []
     for p in data.get("package", []):
         src = p.get("source", {})
-        if src.get("virtual") or src.get("editable") == ".":
+        if src.get("virtual") or src.get("editable"):  # the project and its workspace members are all roots
             roots.append(p)
             continue
         if "version" in p:
@@ -170,14 +174,14 @@ def parse_uv(path: str, project: str) -> Lock:
     for r in roots:
         for d in r.get("dependencies", []):
             _root_marker(lock, d)
-            _root_group(lock, d["name"], "default")
+            _root_group(lock, d["name"], "default" + _extras(d))
             for t in targets(d):
                 lock.direct[t] = False
         for kind in ("dev-dependencies", "optional-dependencies"):
             for gname, grp in r.get(kind, {}).items():
                 for d in grp:
                     _root_marker(lock, d)
-                    _root_group(lock, d["name"], f"{kind}:{gname}")
+                    _root_group(lock, d["name"], f"{kind}:{gname}" + _extras(d))
                     for t in targets(d):
                         lock.direct.setdefault(t, True)
     if not roots:
@@ -185,9 +189,13 @@ def parse_uv(path: str, project: str) -> Lock:
     return lock
 
 
+def _extras(d: dict) -> str:
+    return f"[{','.join(sorted(d['extra']))}]" if d.get("extra") else ""
+
+
 def _root_group(lock: Lock, name: str, group: str) -> None:
-    """Which install group a root dependency sits in: moving an affected pin from an extra into the default install is not a clean diff."""
-    lock.axis_markers.add(("root-group", _norm(name), group))
+    """Which install group a root dependency sits in: moving an affected pin from dev into production is not a clean diff."""
+    lock.root_groups.setdefault(_norm(name), set()).add(group)
 
 
 def _root_marker(lock: Lock, d: dict) -> None:
@@ -242,7 +250,8 @@ def parse_poetry(path: str, project: str) -> Lock:
         grouped += [(f"group:{k}", d) for k, g in py.get("dependency-groups", {}).items() for d in g if isinstance(d, str)]
         for grp, d in grouped:
             names.add(_norm(re.split(r"[ <>=!~;\[(]", d, 1)[0]))
-            _root_group(lock, re.split(r"[ <>=!~;\[(]", d, 1)[0], grp)
+            ex = re.match(r"[^\[;]*\[([^\]]*)\]", d)  # requested extras pull in more packages
+            _root_group(lock, re.split(r"[ <>=!~;\[(]", d, 1)[0], grp + (f"[{','.join(sorted(x.strip() for x in ex.group(1).split(',')))}]" if ex else ""))
             if ";" in d:
                 _poetry_marker(lock, f"root -> {_norm(re.split(r'[ <>=!~;\[(]', d, 1)[0])}", d)
         poet = py.get("tool", {}).get("poetry", {})
@@ -258,9 +267,9 @@ def parse_poetry(path: str, project: str) -> Lock:
             names |= {_norm(n) for n in deps}
             for n, spec in deps.items():
                 _poetry_marker(lock, f"root -> {n}", spec)
-                _root_group(lock, n, f"poetry:{k}")
-        for n in poet.get("dependencies", {}):
-            _root_group(lock, n, "poetry:default")
+                _root_group(lock, n, f"poetry:{k}" + _extras({"extra": spec.get("extras")} if isinstance(spec, dict) else {}))
+        for n, spec in poet.get("dependencies", {}).items():
+            _root_group(lock, n, "poetry:default" + _extras({"extra": spec.get("extras")} if isinstance(spec, dict) else {}))
     for n in names:
         for t in by.get(n, []):
             lock.direct[t] = False

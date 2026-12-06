@@ -62,14 +62,15 @@ def cmd_advisories(a, store):
 
 
 def cmd_exposure(a, store):
+    if not advisories.has_feed(store):  # without advisory data "no exposure" would read as a clean result
+        print("blast: no advisory feed loaded: run `blast advisories load` or `blast advisories sync`; there is nothing to report yet", file=sys.stderr)
+        sys.exit(2)
     rows = analysis.summarize(analysis.exposure(store, a.project, a.min_severity))
     if a.json:
         print(json.dumps(rows, indent=1))
         return
     if not rows:
-        if not advisories.has_feed(store):
-            print("no advisory feed loaded: run `blast advisories load` or `blast advisories sync`")
-        elif a.project and a.project not in {p["n"] for p in store.run("MATCH (p:Project) RETURN p.name AS n")}:
+        if a.project and a.project not in {p["n"] for p in store.run("MATCH (p:Project) RETURN p.name AS n")}:
             print(f"unknown project {clean(a.project)!r}: run `blast stats` or `blast scan` first")
         else:
             print("no known exposure")
@@ -335,6 +336,9 @@ def main(argv: list[str] | None = None) -> None:
     store = None if a.cmd in ("mcp", "cypher") else Store(a.db)
     try:
         a.fn(a, store)
+        if a.cmd in ("exposure", "fix", "shared", "why", "check", "drill", "spof", "viz"):
+            for msg in ingest.incomplete(store):  # saved at scan time: a later report must not look complete
+                print(f"warning: incomplete graph, so an empty or clean answer is not proof. {clean(msg)}", file=sys.stderr)
     except (FileNotFoundError, ValueError) as e:
         print(f"blast: {e}", file=sys.stderr)
         sys.exit(2)  # exit 1 is kept for "a confirmed new finding"

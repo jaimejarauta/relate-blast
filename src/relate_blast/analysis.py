@@ -32,18 +32,18 @@ RETURN pr.name AS project, a.id AS advisory, a.severity AS severity, a.summary A
 
 WHY_CYPHER = f"""
 MATCH (v:Package)<-[dr:DIRECT]-(pr:Project)
-WHERE v.name IN $names AND ($ver = '' OR v.version = $ver) AND ($project IS NULL OR pr.name = $project)
+WHERE v.name IN $names AND ($ver = '' OR v.version IN $vers) AND ($project IS NULL OR pr.name = $project)
 RETURN pr.name AS project, v.id AS package, [pr.name, v.id] AS chain
 UNION ALL
 MATCH (v:Package)<-[e:DEPENDS_ON]-(w:Package)
-WHERE v.name IN $names AND ($ver = '' OR v.version = $ver)
+WHERE v.name IN $names AND ($ver = '' OR v.version IN $vers)
 MATCH path = (w)<-[:DEPENDS_ON*0..{MAX_DEPTH - 1} {{project: e.project}}]-(d:Package)<-[:DIRECT]-(pr:Project {{name: e.project}})
 WHERE $project IS NULL OR pr.name = $project
 RETURN pr.name AS project, v.id AS package, [n IN reverse(nodes(path)) | coalesce(n.id, n.name)] + [v.id] AS chain
 """
 
 CHECK_CYPHER = """
-MATCH (v:Package) WHERE v.name IN $names AND ($ver = '' OR v.version = $ver) AND ($eco IS NULL OR v.ecosystem = $eco)
+MATCH (v:Package) WHERE v.name IN $names AND ($ver = '' OR v.version IN $vers) AND ($eco IS NULL OR v.ecosystem = $eco)
 OPTIONAL MATCH (a:Advisory)-[x:AFFECTS]->(v)
 RETURN v.id AS id, v.ecosystem AS ecosystem, v.version AS version,
        collect(CASE WHEN a IS NULL THEN NULL ELSE {id: a.id, severity: a.severity, summary: a.summary, fixed: x.fixed} END) AS advisories
@@ -60,6 +60,22 @@ RETURN count(DISTINCT u) AS n
 def same_name(eco: str, stored: str, asked: str) -> bool:
     """A lookup name matches a stored one exactly, or (PyPI only) after PEP 503 normalisation: PyYAML finds pyyaml."""
     return stored == asked or (eco == "PyPI" and _canon(eco, stored) == _canon(eco, asked))
+
+
+def same_version(eco: str, stored: str, asked: str) -> bool:
+    """PyPI versions compare by PEP 440: 5.3 and 5.3.0 are one release."""
+    if stored == asked:
+        return True
+    try:
+        return eco == "PyPI" and Version(stored) == Version(asked)
+    except InvalidVersion:
+        return False
+
+
+def stored_versions(store: Store, names: list[str], ver: str) -> list[str]:
+    """Stored version strings that mean the asked version, so a lookup for 5.3 also finds 5.3.0."""
+    rows = store.run("MATCH (v:Package) WHERE v.name IN $names RETURN DISTINCT v.ecosystem AS e, v.version AS v", {"names": names})
+    return sorted({r["v"] for r in rows if same_version(r["e"], r["v"], ver)} | {ver})
 
 
 def stored_names(store: Store, name: str) -> list[str]:
@@ -103,7 +119,7 @@ def summarize(rows: list[dict]) -> list[dict]:
     """One line per (project, advisory, package): collapse parallel paths."""
     g: dict[tuple, dict] = {}
     for r in rows:
-        k = (r["project"], r["advisory"], r["package"])
+        k = (r["project"], *finding_key(r), r["package"].partition("#")[2])  # PyPI 5.3 and 5.3.0 are one finding, as in the plan
         if k not in g:
             g[k] = {**r, "paths": 0, "chains": []}
         g[k]["paths"] += 1
@@ -283,7 +299,8 @@ def why(store: Store, package: str, project: str | None = None) -> list[dict]:
 
 
 def _why_reverse(store: Store, name: str, ver: str, project: str | None) -> list[dict]:
-    rows = store.run(WHY_CYPHER, {"names": stored_names(store, name), "ver": ver.split("#")[0], "project": project})
+    names = stored_names(store, name)
+    rows = store.run(WHY_CYPHER, {"names": names, "ver": ver.split("#")[0], "vers": stored_versions(store, names, ver.split("#")[0]), "project": project})
     if "#" in ver:  # a disambiguated npm copy: name@1.0.0#1
         rows = [r for r in rows if r["package"].endswith("@" + ver)]
     return [{"project": r["project"], "package": r["package"], "chain": r["chain"]} for r in rows]
@@ -293,7 +310,8 @@ def blast_radius(store: Store, package: str, ecosystem: str | None = None) -> di
     """Pre-change check: what does ``name[@version]`` expose, and who depends on it?"""
     name, ver = split_spec(package)
     with store.snapshot():
-        pk = store.run(CHECK_CYPHER, {"names": stored_names(store, name), "ver": ver.split("#")[0], "eco": ecosystem})
+        names = stored_names(store, name)
+        pk = store.run(CHECK_CYPHER, {"names": names, "ver": ver.split("#")[0], "vers": stored_versions(store, names, ver.split("#")[0]), "eco": ecosystem})
         if "#" in ver:
             pk = [p for p in pk if p["id"].endswith("@" + ver)]
         index = advisory_index(store)

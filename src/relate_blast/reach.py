@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict, deque
 
-from .analysis import EDGES_CYPHER, MAX_DEPTH, same_name, split_spec
+from .analysis import EDGES_CYPHER, MAX_DEPTH, same_name, same_version, split_spec
 from .store import Store
 
 _DIRECT = "MATCH (pr:Project)-[:DIRECT]->(d:Package) RETURN pr.name AS project, d.id AS id"
@@ -59,7 +59,7 @@ def drill(store: Store, spec: str, ri: tuple | None = None) -> dict:
     eco, name, ver = split_package(spec)
     index, nodes = ri or reach_index(store)
     ver = ver.split("#")[0]
-    hit = {i for i, n in nodes.items() if same_name(n["eco"], n["name"], name) and (eco is None or n["eco"] == eco) and (not ver or n["version"] == ver)}
+    hit = {i for i, n in nodes.items() if same_name(n["eco"], n["name"], name) and (eco is None or n["eco"] == eco) and (not ver or same_version(n["eco"], n["version"], ver))}
     projects = []
     for project in sorted(index):
         reached = [i for i in hit if i in index[project]]
