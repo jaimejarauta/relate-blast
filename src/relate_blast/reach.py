@@ -12,6 +12,7 @@ from .analysis import EDGES_CYPHER, MAX_DEPTH, same_name, split_spec
 from .store import Store
 
 _DIRECT = "MATCH (pr:Project)-[:DIRECT]->(d:Package) RETURN pr.name AS project, d.id AS id"
+_PROJECTS = "MATCH (p:Project) RETURN p.name AS name"
 _NODES = "MATCH (p:Package) RETURN p.id AS id, p.ecosystem AS eco, p.name AS name, p.version AS version"
 ECOSYSTEMS = {"npm": "npm", "pypi": "PyPI", "crates.io": "crates.io", "cargo": "crates.io"}
 
@@ -19,14 +20,14 @@ ECOSYSTEMS = {"npm": "npm", "pypi": "PyPI", "crates.io": "crates.io", "cargo": "
 def reach_index(store: Store) -> tuple[dict[str, dict[str, tuple[int, str | None]]], dict[str, dict]]:
     """({project: {package id: (hops from a direct dependency, parent id)}}, {package id: node properties})."""
     with store.snapshot():
-        direct, edges, nodes = store.run(_DIRECT), store.run(EDGES_CYPHER), store.run(_NODES)
+        direct, edges, nodes, projects = store.run(_DIRECT), store.run(EDGES_CYPHER), store.run(_NODES), store.run(_PROJECTS)
     kids: dict[tuple, list[str]] = defaultdict(list)
     for e in edges:
         kids[(e["project"], e["a"])].append(e["b"])
     roots: dict[str, list[str]] = defaultdict(list)
     for d in direct:
         roots[d["project"]].append(d["id"])
-    out: dict[str, dict[str, tuple[int, str | None]]] = {}
+    out: dict[str, dict[str, tuple[int, str | None]]] = {p["name"]: {} for p in projects}  # a project with no direct dependency still counts as scanned
     for project, ids in roots.items():
         seen: dict[str, tuple[int, str | None]] = {i: (0, None) for i in ids}
         todo = deque(ids)

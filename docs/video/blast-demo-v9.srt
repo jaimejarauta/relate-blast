@@ -3,49 +3,49 @@
 When one package is vulnerable, which of your projects does it reach? Here, three of these five pin the same lodash.
 
 2
-00:00:07,999 --> 00:00:14,793
-Blast reads their lockfiles into one Relate graph, where a version they share, like this lodash, is a single node.
+00:00:07,999 --> 00:00:14,078
+Blast reads their lockfiles into one Relate graph, where this lodash version is one node in the graph.
 
 3
-00:00:16,593 --> 00:00:23,009
+00:00:15,878 --> 00:00:22,294
 Say braces is compromised. The graph names every project that reaches it, with the shortest chain for each.
 
 4
-00:00:24,809 --> 00:00:29,818
-Then it suggests which upgrades to try first, ranked by severity-weighted exposure.
+00:00:24,094 --> 00:00:28,128
+Then it suggests upgrades that could fix the most serious problems first.
 
 5
-00:00:31,618 --> 00:00:36,356
+00:00:29,928 --> 00:00:34,666
 And for any package, it says why it is there, even buried behind a dev server.
 
 6
-00:00:38,156 --> 00:00:46,027
+00:00:36,466 --> 00:00:44,338
 Before you merge, compare the new lockfile with the old. This one removes some findings, but brings in more, mostly through axios.
 
 7
-00:00:46,477 --> 00:00:49,734
+00:00:44,788 --> 00:00:48,044
 With the fail flag, that same command stops a CI run.
 
 8
-00:00:51,534 --> 00:00:57,168
+00:00:49,844 --> 00:00:55,478
 The same graph, as one offline page. Pick a package, and the projects it reaches sit around it.
 
 9
-00:00:57,618 --> 00:01:01,091
+00:00:55,928 --> 00:00:59,401
 Click a project, and its chain lights up, with the upgrade to try.
 
 10
-00:01:07,891 --> 00:01:14,949
+00:01:06,201 --> 00:01:13,259
 It also runs as an MCP server. Started read-only, the tool that ingests lockfiles is not even offered.
 
 11
-00:01:15,399 --> 00:01:21,587
+00:01:13,709 --> 00:01:19,898
 This is the call an agent makes before it touches a dependency, here from a plain inspector, on lodash.
 
 12
-00:01:25,887 --> 00:01:30,145
+00:01:24,198 --> 00:01:28,455
 Under it all is one plain Relate file. Query the stored graph with Cypher.
 
 13
-00:01:30,595 --> 00:01:36,364
+00:01:28,905 --> 00:01:34,675
 Blast is free, open source, and built on Relate. Clone it, and follow the quick start in the README.

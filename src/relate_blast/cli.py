@@ -172,10 +172,16 @@ def cmd_diff(a, store):
         advisories.load_records(store, recs, sorted(advisories.queried(store) | {advisories.queried_id(*t) for t in triples}))
         old, new_lock, new, gone, steady = gate.compare(recs, a.old, a.new, a.python, a.platform)
         gap = []
+    axis = gate.open_axis_change(old, new_lock)
     print(f"{a.old} -> {a.new}")
-    print(f"  introduced: {len(new)}   resolved: {len(gone)}   unchanged: {steady}")
+    if axis:  # the targets were not all compared, so a "resolved" or "unchanged" count would mislead
+        print(f"  introduced: {len(new)}   resolved and unchanged: not reliable, see below")
+    else:
+        print(f"  introduced: {len(new)}   resolved: {len(gone)}   unchanged: {steady}")
     if len(new) > 20:
         print(f"  showing 20 of {len(new)} introduced exposures")
+    if len(gone) > 20:
+        print(f"  showing 20 of {len(gone)} resolved exposures")
     for r in sorted(new, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
         print(c("  + ", "31") + f"{clean(r['severity']):<8} {clean(r['advisory'])}  via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
     for r in sorted(gone, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
@@ -184,7 +190,6 @@ def cmd_diff(a, store):
     for lk, path in ((old, a.old), (new_lock, a.new)):
         if lk.skipped:
             print(f"  warning: {path}: {len(lk.skipped)} requirement line(s) without an exact pin were not checked, e.g. {clean(lk.skipped[0])!r}", file=sys.stderr)
-    axis = gate.open_axis_change(old, new_lock)
     if axis:
         print(f"  inconclusive: {axis}", file=sys.stderr)
     if gap:
@@ -320,7 +325,8 @@ def main(argv: list[str] | None = None) -> None:
     try:
         a.fn(a, store)
     except (FileNotFoundError, ValueError) as e:
-        sys.exit(f"blast: {e}")
+        print(f"blast: {e}", file=sys.stderr)
+        sys.exit(2)  # exit 1 is kept for "a confirmed new finding"
     except (urllib.error.URLError, TimeoutError) as e:  # a timeout while reading the answer is a TimeoutError, not a URLError
         print(f"blast: cannot reach osv.dev ({getattr(e, 'reason', e) or 'timed out'}); try again online", file=sys.stderr)
         sys.exit(2)  # incomplete check, same code as the other "could not fully check" exits

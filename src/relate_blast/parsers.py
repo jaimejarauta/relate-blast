@@ -65,6 +65,8 @@ def parse_npm(path: str, project: str) -> Lock:
         if key == "" or meta.get("link") or "version" not in meta:
             continue
         nv[key] = (meta.get("name") or key.rsplit("node_modules/", 1)[-1], meta["version"])
+        if meta.get("os") or meta.get("cpu"):  # an optional package for one platform: moving it is a change the graph cannot show
+            lock.axis_markers.add((key, json.dumps({"os": meta.get("os"), "cpu": meta.get("cpu")}, sort_keys=True), meta["version"]))
 
     def resolve_key(frm: str, dep: str) -> str | None:
         base = frm
@@ -134,6 +136,8 @@ def _versions_by_name(lock: Lock) -> dict[str, list[str]]:
 def parse_uv(path: str, project: str) -> Lock:
     data = tomllib.load(open(path, "rb"))
     lock = Lock(project, "PyPI", path)
+    if data.get("requires-python"):  # widening it can add installs the per-target diff never looks at
+        lock.axis_markers.add(("requires-python", data["requires-python"], ""))
     roots = []
     for p in data.get("package", []):
         src = p.get("source", {})
@@ -208,6 +212,8 @@ def parse_poetry(path: str, project: str) -> Lock:
     by = _versions_by_name(lock)
     for p in data.get("package", []):
         me = pid("PyPI", p["name"], p["version"])
+        if p.get("markers"):  # a package-level marker says where this package installs
+            lock.axis_markers.add((f"package {me}", json.dumps(p["markers"], sort_keys=True), ""))
         for d, spec in p.get("dependencies", {}).items():
             _poetry_marker(lock, f"{p['name']} -> {d}", spec)
             for t in by.get(_norm(d), []):
@@ -219,7 +225,7 @@ def parse_poetry(path: str, project: str) -> Lock:
         for d in py.get("project", {}).get("dependencies", []):
             names.add(_norm(re.split(r"[ <>=!~;\[(]", d, 1)[0]))
             if ";" in d:
-                _poetry_marker(lock, "root", d)
+                _poetry_marker(lock, f"root -> {_norm(re.split(r'[ <>=!~;\[(]', d, 1)[0])}", d)
         poet = py.get("tool", {}).get("poetry", {})
         names |= {_norm(n) for n in poet.get("dependencies", {}) if n.lower() != "python"}
         for n, spec in poet.get("dependencies", {}).items():
@@ -369,14 +375,16 @@ _OTHER_PLATFORMS = [{"sys_platform": s, "platform_system": ps, "os_name": o} for
                     (("freebsd", "FreeBSD", "posix"), ("freebsd13", "FreeBSD", "posix"), ("cygwin", "CYGWIN_NT-10.0", "posix"), ("aix", "AIX", "posix"), ("sunos5", "SunOS", "posix"))]
 
 
-def _other_platform(marker: str, active: bool) -> bool:
+def _other_platform(marker: str, active: bool, python: str | None = None) -> bool:
     """Does a platform marker depend on a system Blast does not model (FreeBSD and the like)? Then a move to or from it is invisible."""
     if not re.search(r"sys_platform|platform_system|os_name", marker):
         return False
     m = Marker(marker)
     if not active:  # false on Linux, macOS and Windows: it only applies somewhere else
         return True
-    return any(m.evaluate({**e, "python_version": "3.12", "python_full_version": "3.12.0", "platform_machine": "x86_64"}) for e in _OTHER_PLATFORMS)
+    pys = [".".join(python.split(".")[:2])] if python else _MINORS
+    return any(m.evaluate({**e, "python_version": py, "python_full_version": f"{py}.{patch}", "platform_machine": "x86_64"})
+               for e in _OTHER_PLATFORMS for py in pys for patch in (0, 30))
 
 
 def parse_requirements(path: str, project: str, python: str | None = None, platform: str | None = None) -> Lock:
@@ -398,7 +406,9 @@ def parse_requirements(path: str, project: str, python: str | None = None, platf
                 lock.axis_markers.add((_norm(m.group(1)), " ".join(m.group(3).split()), m.group(2)))
             try:
                 active = _marker_active(m.group(3), python, platform) if m.group(3) else True
-                if m.group(3) and not platform and _other_platform(m.group(3), active):
+                if m.group(3) and not platform and _other_platform(m.group(3), active, python):
+                    lock.axis_markers.add((_norm(m.group(1)), " ".join(m.group(3).split()), m.group(2)))
+                if m.group(3) and not active and not python and "python_" in m.group(3):  # false for every Python tried: a pin for an older Python is invisible
                     lock.axis_markers.add((_norm(m.group(1)), " ".join(m.group(3).split()), m.group(2)))
             except InvalidMarker:
                 lock.skipped.append(line)

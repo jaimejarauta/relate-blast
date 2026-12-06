@@ -97,6 +97,7 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
         if not locks:  # everything was skipped: nothing to write, prune or relink
             return {"projects": [], "packages": 0, "edges": 0, "affects": 0, "skipped": skipped, "unpinned": []}
         _keep_other_lockfiles(db, locks)
+        _split_colliding(locks)
         with transaction(db):  # a failure part-way leaves the graph as it was
             n_aff = _write(db, locks)
     return {
@@ -132,6 +133,27 @@ def _keep_other_lockfiles(db, locks: list[Lock]) -> None:
                     raise ValueError(f"project {name} also holds {os.path.basename(stored)} in {os.path.dirname(stored) or '.'}, which is no longer on disk; rescan the whole project or scan it under another name")
                 locks.append(parse_lockfile(path, name, *(target if target != (None, None) else kept.get(name, target))))
                 have.add(_norm(stored))
+
+
+def _split_colliding(locks: list[Lock]) -> None:
+    """Two lockfiles of one project can hold the same name@version with different dependencies.
+
+    Edges are scoped per project, so both copies would share a node and a chain could run through one file's
+    parent and the other file's child. The later copy gets its own node (``#L<n>``, like npm's repeated copies).
+    """
+    first: dict[tuple, frozenset] = {}
+    for n, lk in enumerate(locks):
+        kids: dict[str, set] = {}
+        for a, b in lk.edges:
+            kids.setdefault(a, set()).add(b)
+        ren = {i: f"{i}#L{n}" for i in lk.packages if (lk.project, i) in first and first[(lk.project, i)] != frozenset(kids.get(i, ()))}
+        for i in lk.packages:
+            first.setdefault((lk.project, i), frozenset(kids.get(i, ())))
+        if ren:
+            r = lambda i: ren.get(i, i)
+            lk.packages = {r(i): v for i, v in lk.packages.items()}
+            lk.edges = {(r(a), r(b)) for a, b in lk.edges}
+            lk.direct = {r(i): d for i, d in lk.direct.items()}
 
 
 def _sha(path: str) -> str:
@@ -221,7 +243,7 @@ def scan_paths(store: Store, paths: list[str], project: str | None = None, pytho
     missing = [p for p in paths if not os.path.exists(p)]
     if missing:  # another path finding a lockfile must not hide a typo
         raise FileNotFoundError("no such path: " + ", ".join(missing))
-    files = [f for p in paths for f in find_lockfiles(p)]
+    files = list({os.path.realpath(f): f for p in paths for f in find_lockfiles(p)}.values())  # one file named twice is one lockfile
     if not files:
         raise FileNotFoundError("no supported lockfile found in: " + ", ".join(paths))
     return ingest(store, [parse_lockfile(f, project, python, platform) for f in files])

@@ -188,7 +188,7 @@ function setHL(pathsOn){
 function summary(){
   setHL([]);const f=cur,na=f.advisories.length;dt.textContent='About '+f.label;
   detail.innerHTML=`<p>${na} known ${plural(na,'flaw','flaws')} on this package. They reach your projects along ${f.total_paths} ${plural(f.total_paths,'chain','chains')}${f.paths.length<f.total_paths?` (the picture draws the shortest ${f.paths.length})`:''}.</p>
-  <p>${f.fix_to?`Upgrading to <b>${esc(f.name)} ${esc(f.fix_to)}</b> clears the loaded advisories for this package version${f.reopened_by&&f.reopened_by.length?' (a flaw returns in lower versions: '+f.reopened_by.map(esc).join(', ')+')':''}.`:'No safe version is known. One flaw has no fix yet, or a fix brings back an older flaw.'}</p>
+  <p>${f.fix_to?`Upgrading to <b>${esc(f.name)} ${esc(f.fix_to)}</b> clears the loaded advisories for this package version${f.reopened_by&&f.reopened_by.length?' (a flaw returns in lower versions: '+f.reopened_by.map(esc).join(', ')+')':''}.`:'No safe version was found among the versions the advisories name. One flaw has no fix yet, or a fix brings back an older flaw.'}</p>
   <ul>`+f.advisories.slice(0,6).map(a=>`<li>${badge(a.severity)} <code>${esc(a.id)}</code><br><span class="mut">${esc((a.summary||'').length>90?(a.summary||'').slice(0,88).replace(/\s+\S*$/,'')+'…':(a.summary||''))}</span></li>`).join('')+(na>6?`<li class="mut">and ${na-6} more</li>`:'')+'</ul><p class="mut">Click a project or a package in the picture to see one chain and a way to cut it.</p>';
 }
 function steps(chain,last){return '<div class="rail">'+chain.map((n,i)=>`<div class="step"><u class="${i===0?'sq':''}" style="background:${i===0?'var(--acc)':i===chain.length-1?last:'var(--neu)'}"></u><span><code>${esc(i?short(n):n)}</code></span></div>`).join('')+'</div>'}
@@ -219,7 +219,7 @@ document.getElementById('cols-note').textContent=D.shown_paths<D.total_paths?`Th
   const t=el('text',{x:16,y:4},gg);t.textContent=cut(n.label,26);wire(gg,n.label+(s?`, worst ${sevName(s)}`:''),()=>pick2(n.id));nodes[n.id]={n,gg}});
  function pick2(id){const onp=D.paths.filter(p=>p.includes(id)),inn=new Set(onp.flat()),ek=new Set();onp.forEach(p=>{for(let i=0;i<p.length-1;i++)ek.add(p[i]+'>'+p[i+1])});
   edges.forEach(x=>x.e.setAttribute('class','edge'+(ek.has(x.a+'>'+x.b)?' on':'')));Object.values(nodes).forEach(o=>o.gg.setAttribute('class','node'+(inn.has(o.n.id)?'':' dim')));
-  dt.textContent=nodes[id].n.label;detail.innerHTML=`<p>${onp.length} ${plural(onp.length,'chain runs','chains run')} through this name:</p><pre>`+onp.slice(0,8).map(p=>esc(p.join(' -> '))).join('\n')+'</pre>'}
+  dt.textContent=nodes[id].n.label;detail.innerHTML=`<p>${onp.length} ${plural(onp.length,'chain runs','chains run')} through this name${onp.length>8?' (the first eight are listed)':''}:</p><pre>`+onp.slice(0,8).map(p=>esc(p.join(' -> '))).join('\n')+'</pre>'}
 })();
 const pnote=t=>`<p class="mut" style="margin:0 0 6px">${t}</p>`;
 document.getElementById('plan').innerHTML=(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} known ${plural(D.uncovered,'flaw is','flaws are')} not covered by any step.`):'')+(D.plan.length?

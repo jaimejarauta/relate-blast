@@ -7,16 +7,16 @@ NARR = {
     "shared": [
         (f"When one package is vulnerable, which of your projects does it reach? Here, three of these five pin the same {L}.",
          "When one package is vulnerable, which of your projects does it reach? Here, three of these five pin the same lodash."),
-        (f"{B} reads their lockfiles into one Relate graph, where a version they share, like this {L}, is a single node.",
-         "Blast reads their lockfiles into one Relate graph, where a version they share, like this lodash, is a single node."),
+        (f"{B} reads their lockfiles into one Relate graph, where this {L} version is one node in the graph.",
+         "Blast reads their lockfiles into one Relate graph, where this lodash version is one node in the graph."),
     ],
     "drill": [
         ("Say braces is compromised. The graph names every project that reaches it, with the shortest chain for each.",
          "Say braces is compromised. The graph names every project that reaches it, with the shortest chain for each."),
     ],
     "fix": [
-        ("Then it suggests which upgrades to try first, ranked by severity-weighted exposure.",
-         "Then it suggests which upgrades to try first, ranked by severity-weighted exposure."),
+        ("Then it suggests upgrades that could fix the most serious problems first.",
+         "Then it suggests upgrades that could fix the most serious problems first."),
     ],
     "why": [
         ("And for any package, it says why it is there, even buried behind a dev server.",

@@ -36,6 +36,18 @@ def compare(recs: list[dict], old_path: str, new_path: str, python: str | None =
     return old, new, list(introduced.values()), list(resolved.values()), len(unchanged)
 
 
+def _depth(lock: Lock) -> int:
+    """Longest shortest-path from a direct dependency to any package (the graph walk stops at MAX_DEPTH)."""
+    kids: dict[str, list[str]] = {}
+    for a, b in lock.edges:
+        kids.setdefault(a, []).append(b)
+    seen, level, d = set(lock.direct), list(lock.direct), 0
+    while level:
+        level = [k for i in level for k in kids.get(i, ()) if k not in seen and not seen.add(k)]
+        d += bool(level)
+    return d
+
+
 def open_axis_change(old: Lock, new: Lock) -> str | None:
     """Pins whose marker depends on the CPU or the Python patch version are not told apart by the per-target diff.
 
@@ -43,6 +55,9 @@ def open_axis_change(old: Lock, new: Lock) -> str | None:
     """
     if old.unsupported or new.unsupported:
         return f"{old.unsupported or new.unsupported}, so the diff cannot see every dependency."
+    deep = next((lk for lk in (old, new) if _depth(lk) >= analysis.MAX_DEPTH), None)
+    if deep:
+        return f"a dependency chain is {analysis.MAX_DEPTH} steps deep or more, and the graph does not follow chains that long."
     if old.axis_markers == new.axis_markers:
         return None
     return ("a marker that depends on the CPU, the Python patch version, the Python implementation or a platform-specific branch changed, "
@@ -116,8 +131,8 @@ def lockfile_verdict(store: Store, project: str, candidate: str, python: str | N
     elif (gap := uncovered(store, new)):
         out.update(verdict="inconclusive", reason=f"Inconclusive: {len(gap)} version(s) in the candidate were never checked against the feed (for example {gap[0].split(':', 1)[-1]}). "
                    f"Run `blast diff OLD NEW --sync` to query osv.dev for them. {scope}")
-    elif new.skipped:
-        out.update(verdict="inconclusive", reason=f"Inconclusive: {len(new.skipped)} requirement line(s) in the candidate have no exact pin and were not checked. {scope}")
+    elif new.skipped or old.skipped:
+        out.update(verdict="inconclusive", reason=f"Inconclusive: {len(new.skipped) + len(old.skipped)} requirement line(s) in the current or the candidate file have no exact pin and were not checked. {scope}")
     else:
         out.update(verdict="pass", reason=f"Pass: the change adds no new finding and removes {len(resolved)}. {scope}")
     return out

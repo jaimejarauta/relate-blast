@@ -1454,3 +1454,165 @@ def test_fix_plan_advisory_order_is_stable_for_equal_severity(tiny):
         for i in range(2, 6)])
     ids = analysis.fix_plan(tiny)["steps"][0]["advisories"]
     assert ids == sorted(ids)
+
+
+# ---- codex16 fixes ----
+
+def _feed(tmp_path, asked, pkgs=("pillow",)):
+    db = str(tmp_path / "feed.rl")
+    recs = [{"id": f"GHSA-test-{p}", "aliases": [], "ecosystem": "PyPI", "package": p, "severity": "HIGH", "summary": "bad",
+             "ranges": [{"introduced": "0", "fixed": "10"}], "versions": []} for p in pkgs]
+    advisories.load_records(Store(db), recs, asked)
+    return db
+
+
+def _poetry(tmp_path, name, deps, lock=""):
+    (tmp_path / name).mkdir()
+    (tmp_path / name / "poetry.lock").write_text(lock or '[[package]]\nname = "pillow"\nversion = "9.5.0"\n[[package]]\nname = "six"\nversion = "1.0"\n')
+    (tmp_path / name / "pyproject.toml").write_text(f'[project]\nname = "x"\ndependencies = {json.dumps(deps)}\n')
+    return str(tmp_path / name / "poetry.lock")
+
+
+def test_poetry_markers_swapped_between_two_dependencies_is_inconclusive(tmp_path):
+    db = _feed(tmp_path, ["PyPI:pillow@9.5.0", "PyPI:six@1.0"])
+    a = _poetry(tmp_path, "o", ["pillow ; sys_platform == 'linux'", "six ; sys_platform == 'darwin'"])
+    b = _poetry(tmp_path, "n", ["pillow ; sys_platform == 'darwin'", "six ; sys_platform == 'linux'"])
+    assert _diff_code(db, a, b) == 2
+
+
+def test_poetry_package_level_marker_edit_is_inconclusive(tmp_path):
+    db = _feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    mk = lambda m: f'[[package]]\nname = "pillow"\nversion = "9.5.0"\nmarkers = "{m}"\n'
+    a = _poetry(tmp_path, "o", ["pillow"], mk("sys_platform == 'linux'"))
+    b = _poetry(tmp_path, "n", ["pillow"], mk("sys_platform == 'darwin'"))
+    assert _diff_code(db, a, b) == 2
+
+
+def test_requirements_pin_for_an_old_python_only_is_inconclusive(tmp_path):
+    db = _feed(tmp_path, ["PyPI:pillow@9.5.0", "PyPI:pillow@9.0.0"])
+    old = _reqs(tmp_path, "o", "pillow==9.5.0\n")
+    new = _reqs(tmp_path, "n", 'pillow==9.5.0\npillow==9.0.0 ; python_version < "3.8"\n')
+    assert _diff_code(db, old, new) == 2
+
+
+def test_freebsd_branch_with_a_python_condition_is_inconclusive(tmp_path):
+    db = _feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    old = _reqs(tmp_path, "o", 'pillow==9.5.0 ; sys_platform == "linux"\n')
+    new = _reqs(tmp_path, "n", 'pillow==9.5.0 ; sys_platform == "linux" or (sys_platform == "freebsd" and python_version == "3.11")\n')
+    assert _diff_code(db, old, new) == 2
+
+
+def test_uv_requires_python_widening_is_inconclusive(tmp_path):
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    mk = lambda n, rp: _uv(tmp_path, n, "sys_platform == 'linux'", f'requires-python = "{rp}"\n') if False else None
+    paths = []
+    for n, rp in (("o", ">=3.12"), ("n", ">=3.11")):
+        p = _uv(tmp_path, n, "sys_platform == 'linux'")
+        text = open(p).read().replace("version = 1\n", f'version = 1\nrequires-python = "{rp}"\n', 1)
+        open(p, "w").write(text)
+        paths.append(p)
+    assert _diff_code(db, *paths) == 2
+
+
+def test_npm_optional_package_moved_to_another_os_is_inconclusive(tmp_path):
+    db = str(tmp_path / "n.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-t", "aliases": [], "ecosystem": "npm", "package": "foo", "severity": "HIGH", "summary": "x",
+                                         "ranges": [{"introduced": "0", "fixed": "9"}], "versions": []}], ["npm:foo@1.0.0"])
+    paths = []
+    for n, os_ in (("o", "linux"), ("n", "darwin")):
+        (tmp_path / n).mkdir()
+        (tmp_path / n / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
+            "": {"dependencies": {"foo": "1.0.0"}}, "node_modules/foo": {"version": "1.0.0", "optional": True, "os": [os_]}}}))
+        paths.append(str(tmp_path / n / "package-lock.json"))
+    assert _diff_code(db, *paths) == 2
+
+
+def test_agent_gate_does_not_pass_an_incomplete_baseline(tmp_path):
+    from relate_blast import gate
+    db = _asked_feed(tmp_path, ["PyPI:foo@2.0"])
+    s = Store(db)
+    old = _reqs(tmp_path, "o", "foo>=1,<2\n")
+    ingest.scan_paths(s, [old], project="app")
+    cand = tmp_path / "c"
+    cand.mkdir()
+    (cand / "requirements.txt").write_text("foo==2.0\n")
+    out = gate.lockfile_verdict(s, "app", str(cand / "requirements.txt"))
+    assert out["verdict"] == "inconclusive"
+
+
+def test_exact_version_match_without_a_usable_range_is_kept(monkeypatch):
+    vuln = {"id": "GHSA-git", "affected": [{"package": {"ecosystem": "PyPI", "name": "foo"}, "ranges": [{"type": "GIT", "events": [{"introduced": "0"}]}]}],
+            "database_specific": {"severity": "HIGH"}}
+    monkeypatch.setattr(advisories, "_post", lambda url, body: {"results": [{"vulns": [{"id": "GHSA-git"}]}]})
+    monkeypatch.setattr(advisories, "_get", lambda url: vuln)
+    recs = advisories.fetch_osv([("PyPI", "foo", "1.0")])
+    assert recs and versions.in_ranges("1.0", recs[0]["ranges"], recs[0]["versions"], "PyPI") == ""
+
+
+def _chain_lock(tmp_path, name, n):
+    pk = {"": {"dependencies": {"p0": "1.0.0"}}}
+    for i in range(n):
+        pk[f"node_modules/p{i}"] = {"version": "1.0.0", **({"dependencies": {f"p{i + 1}": "1.0.0"}} if i < n - 1 else {})}
+    (tmp_path / name).mkdir()
+    (tmp_path / name / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": pk}))
+    return str(tmp_path / name / "package-lock.json")
+
+
+def test_chain_deeper_than_the_walk_limit_is_inconclusive(tmp_path):
+    db = str(tmp_path / "d.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-t", "aliases": [], "ecosystem": "npm", "package": "p69", "severity": "HIGH", "summary": "x",
+                                         "ranges": [{"introduced": "0", "fixed": "9"}], "versions": []}], [f"npm:p{i}@1.0.0" for i in range(70)])
+    a, b = _chain_lock(tmp_path, "o", 70), _chain_lock(tmp_path, "n", 70)
+    assert _diff_code(db, a, b) == 2
+    short = _chain_lock(tmp_path, "s", 10)
+    assert _diff_code(db, short, short) == 0
+
+
+def test_two_npm_trees_in_one_project_keep_their_own_chains(tmp_path):
+    def lock(n, pk):
+        (tmp_path / n).mkdir()
+        (tmp_path / n / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": pk}))
+        return str(tmp_path / n)
+    one = lock("a", {"": {"dependencies": {"parent": "1"}}, "node_modules/parent": {"version": "1.0.0", "dependencies": {"middle": "1"}}, "node_modules/middle": {"version": "1.0.0"}})
+    two = lock("b", {"": {"dependencies": {"middle": "1"}}, "node_modules/middle": {"version": "1.0.0", "dependencies": {"foo": "1"}}, "node_modules/foo": {"version": "1.0.0"}})
+    s = Store(":memory:")
+    ingest.scan_paths(s, [one, two], project="app")
+    advisories.load_records(s, [{"id": "GHSA-t", "aliases": [], "ecosystem": "npm", "package": "foo", "severity": "HIGH", "summary": "x",
+                                 "ranges": [{"introduced": "0", "fixed": "9"}], "versions": []}], ["npm:foo@1.0.0"])
+    chains = [r["chain"] for r in analysis.exposure(s)]
+    assert chains and not any("parent" in " ".join(c) for c in chains)
+
+
+def test_coverage_uses_pep440_equality_for_stored_ids(tmp_path):
+    from relate_blast import gate
+    s = Store(_asked_feed(tmp_path, ["PyPI:foo@1.0"]))
+    lk = parse_lockfile(_reqs(tmp_path, "n", "Foo==1.0.0\n"), "n")
+    assert gate.uncovered(s, lk) == []
+
+
+def test_same_lockfile_scanned_twice_is_one_lockfile(tmp_path):
+    p = _reqs(tmp_path, "a", "pillow==9.5.0\n")
+    s = Store(":memory:")
+    ingest.scan_paths(s, [p, p], project="app")
+    assert len(s.run("MATCH (p:Project {name: 'app'}) RETURN p.lockfiles AS l")[0]["l"]) == 1
+
+
+def test_missing_input_exits_2_and_inconclusive_diff_hides_resolved_count(tmp_path, capsys):
+    from relate_blast import cli
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", str(tmp_path / "no.txt"), str(tmp_path / "no2.txt")])
+    assert e.value.code == 2
+    old = _reqs(tmp_path, "o", 'pillow==9.5.0 ; sys_platform == "linux"\n')
+    new = _reqs(tmp_path, "n", 'pillow==9.5.0 ; sys_platform == "freebsd"\n')
+    _diff_code(db, old, new)
+    assert "resolved: 1" not in capsys.readouterr().out
+
+
+def test_drill_counts_projects_without_direct_dependencies(tmp_path):
+    from relate_blast import reach
+    s = Store(":memory:")
+    ingest.scan_paths(s, [_reqs(tmp_path, "a", "pillow==9.5.0\n")], project="one")
+    ingest.scan_paths(s, [_reqs(tmp_path, "b", "foo>=1\n")], project="two")
+    d = reach.drill(s, "pillow")
+    assert (d["total_projects"], d["of"]) == (1, 2)

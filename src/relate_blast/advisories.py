@@ -6,6 +6,8 @@ import json
 import re
 import urllib.request
 
+from packaging.version import InvalidVersion, Version
+
 from .store import Store, transaction
 from .versions import in_ranges
 
@@ -106,13 +108,22 @@ def _check(r: dict) -> None:
 
 
 def queried_id(eco: str, name: str, version: str) -> str:
+    if eco == "PyPI":  # 1.0 and 1.0.0 are one PyPI version
+        try:
+            v = Version(version)
+            rel = list(v.release)
+            while len(rel) > 1 and rel[-1] == 0:
+                rel.pop()
+            version = str(v).replace(".".join(map(str, v.release)), ".".join(map(str, rel)), 1)
+        except InvalidVersion:
+            pass
     return f"{eco}:{_canon(eco, name)}@{version}"
 
 
 def queried(store: Store) -> set[str]:
     """Versions OSV was asked about when the loaded feed was built (see ``queried_id``)."""
     rows = store.run("MATCH (f:Feed) RETURN f.queried AS q")
-    return set(rows[0]["q"] or []) if rows else set()
+    return {queried_id(e, *rest.rsplit("@", 1)) for e, rest in (q.split(":", 1) for q in rows[0]["q"] or [])} if rows else set()
 
 
 def has_feed(store: Store) -> bool:
@@ -228,7 +239,7 @@ def _get(url: str) -> dict:
 
 def fetch_osv(packages: list[tuple[str, str, str]]) -> list[dict]:
     """Query the free OSV.dev API for (ecosystem, name, version) triples."""
-    ids: set[str] = set()
+    ids: dict[str, set[tuple]] = {}  # advisory id -> the (ecosystem, name, version) queries it answered
     for i in range(0, len(packages), 500):
         chunk = packages[i : i + 500]
         queries = [{"package": {"ecosystem": e, "name": n}, "version": v} for e, n, v in chunk]
@@ -239,13 +250,17 @@ def fetch_osv(packages: list[tuple[str, str, str]]) -> list[dict]:
                 raise ValueError(f"osv.dev answered {len(got) if isinstance(got, list) else 'no'} results for {len(queries)} queries; try again")
             nxt = []
             for q, r in zip(queries, got):
-                ids.update(v["id"] for v in r.get("vulns", []))
+                for v in r.get("vulns", []):
+                    ids.setdefault(v["id"], set()).add((q["package"]["ecosystem"], _canon(q["package"]["ecosystem"], q["package"]["name"]), q["version"]))
                 if r.get("next_page_token"):
                     nxt.append({**q, "page_token": r["next_page_token"]})
             queries = nxt
     records: list[dict] = []
     for vid in sorted(ids):
-        records.extend(normalize(_get(f"{OSV}/vulns/{vid}")))
+        for rec in normalize(_get(f"{OSV}/vulns/{vid}")):
+            if not rec["ranges"] and not rec["versions"]:  # e.g. only a GIT range: osv.dev still matched the exact version we asked for
+                rec["versions"] = sorted({v for e, n, v in ids[vid] if (e, n) == (rec["ecosystem"], _canon(rec["ecosystem"], rec["package"]))})
+            records.append(rec)
     asked = {(e, _canon(e, n)) for e, n, _ in packages}
     return dedupe([r for r in records if (r["ecosystem"], _canon(r["ecosystem"], r["package"])) in asked])
 
