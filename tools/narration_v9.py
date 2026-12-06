@@ -23,9 +23,9 @@ NARR = {
          "And for any package, it says why it is there, even buried behind a dev server."),
     ],
     "diff": [
-        ("Before you merge, compare the new lockfile with the old. This one removes some findings, but brings in more, mostly through axios.",
-         "Before you merge, compare the new lockfile with the old. This one removes some findings, but brings in more, mostly through axios."),
-        ("With the fail flag, that same command stops a CI run.", "With the fail flag, that same command stops a CI run."),
+        ("Before you merge, compare the new lockfile with the old. This one removes some findings, but brings in more, mostly on axios.",
+         "Before you merge, compare the new lockfile with the old. This one removes some findings, but brings in more, mostly on axios."),
+        ("With the fail flag, that same command returns an error CI can use to block the merge.", "With the fail flag, that same command returns an error CI can use to block the merge."),
     ],
     "viz": [
         ("The same graph, as one offline page. Pick a package, and the projects it reaches sit around it.",

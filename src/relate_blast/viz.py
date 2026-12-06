@@ -170,7 +170,7 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 <p class="lede">Your projects on the left, the packages they install directly next, then the packages further down. Click a name to see only its chains.</p>
 <div class="gwrap"><svg id="g2" role="img" aria-label="All chains from projects to packages with known flaws, in columns"></svg></div></section>
 <section id="v3" role="tabpanel" aria-labelledby="t3" class="hidden"><h2>If this package were compromised tomorrow, who is affected?</h2>
-<p class="lede">No known flaw is needed. These are the __NDRILL__ packages that most projects reach. For any other package run <code>blast drill PACKAGE</code>.</p>
+<p class="lede">No known flaw is needed. These are the __NDRILL__ packages that most projects reach. For any other package run <code>blast drill PACKAGE</code>.__DRILLSCOPE__</p>
 <p class="answer" id="a3"></p>
 <div class="chips" id="chips3" role="group" aria-label="Packages to drill"></div><p style="margin:0 0 8px"><button class="plain" id="replay">Replay the spread</button></p>
 <div class="gwrap"><svg id="g3" role="img" aria-label="Incident drill: a package in the middle, the damage spreading out step by step to every project that reaches it"></svg></div></section>
@@ -440,5 +440,6 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
         TEMPLATE.replace("__SUBTITLE__", html.escape(sub))
         .replace("__CYPHER__", analysis.EXPOSURE_CYPHER.strip().replace("<", "&lt;"))
         .replace("__NDRILL__", str(len(data["drills"])))
+        .replace("__DRILLSCOPE__", html.escape(f" This tab covers every project in the workspace, not only {project}.") if project else "")
         .replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
     )

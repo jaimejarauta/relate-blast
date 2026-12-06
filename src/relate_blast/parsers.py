@@ -170,16 +170,24 @@ def parse_uv(path: str, project: str) -> Lock:
     for r in roots:
         for d in r.get("dependencies", []):
             _root_marker(lock, d)
+            _root_group(lock, d["name"], "default")
             for t in targets(d):
                 lock.direct[t] = False
-        for grp in list(r.get("dev-dependencies", {}).values()) + list(r.get("optional-dependencies", {}).values()):
-            for d in grp:
-                _root_marker(lock, d)
-                for t in targets(d):
-                    lock.direct.setdefault(t, True)
+        for kind in ("dev-dependencies", "optional-dependencies"):
+            for gname, grp in r.get(kind, {}).items():
+                for d in grp:
+                    _root_marker(lock, d)
+                    _root_group(lock, d["name"], f"{kind}:{gname}")
+                    for t in targets(d):
+                        lock.direct.setdefault(t, True)
     if not roots:
         _roots_heuristic(lock)
     return lock
+
+
+def _root_group(lock: Lock, name: str, group: str) -> None:
+    """Which install group a root dependency sits in: moving an affected pin from an extra into the default install is not a clean diff."""
+    lock.axis_markers.add(("root-group", _norm(name), group))
 
 
 def _root_marker(lock: Lock, d: dict) -> None:
@@ -229,8 +237,12 @@ def parse_poetry(path: str, project: str) -> Lock:
             lock.axis_markers.add(("requires-python", proj_t["requires-python"], ""))
         extras = [d for g in proj_t.get("optional-dependencies", {}).values() for d in g]
         extras += [d for g in py.get("dependency-groups", {}).values() for d in g if isinstance(d, str)]  # extras and PEP 735 groups are roots too
-        for d in proj_t.get("dependencies", []) + extras:
+        grouped = [("default", d) for d in proj_t.get("dependencies", [])]
+        grouped += [(f"extra:{k}", d) for k, g in proj_t.get("optional-dependencies", {}).items() for d in g]
+        grouped += [(f"group:{k}", d) for k, g in py.get("dependency-groups", {}).items() for d in g if isinstance(d, str)]
+        for grp, d in grouped:
             names.add(_norm(re.split(r"[ <>=!~;\[(]", d, 1)[0]))
+            _root_group(lock, re.split(r"[ <>=!~;\[(]", d, 1)[0], grp)
             if ";" in d:
                 _poetry_marker(lock, f"root -> {_norm(re.split(r'[ <>=!~;\[(]', d, 1)[0])}", d)
         poet = py.get("tool", {}).get("poetry", {})
@@ -239,10 +251,16 @@ def parse_poetry(path: str, project: str) -> Lock:
             _poetry_marker(lock, f"root -> {n}", spec)
         if "python" in poet.get("dependencies", {}):
             lock.axis_markers.add(("python", json.dumps(poet["dependencies"]["python"], sort_keys=True), ""))
-        for g in poet.get("group", {}).values():
-            names |= {_norm(n) for n in g.get("dependencies", {})}
-            for n, spec in g.get("dependencies", {}).items():
+        groups = {k: g.get("dependencies", {}) for k, g in poet.get("group", {}).items()}
+        if poet.get("dev-dependencies"):  # legacy dev table, before Poetry 1.2 groups
+            groups["dev (legacy)"] = poet["dev-dependencies"]
+        for k, deps in groups.items():
+            names |= {_norm(n) for n in deps}
+            for n, spec in deps.items():
                 _poetry_marker(lock, f"root -> {n}", spec)
+                _root_group(lock, n, f"poetry:{k}")
+        for n in poet.get("dependencies", {}):
+            _root_group(lock, n, "poetry:default")
     for n in names:
         for t in by.get(n, []):
             lock.direct[t] = False
@@ -273,6 +291,8 @@ def parse_cargo(path: str, project: str) -> Lock:
 
     for p in data.get("package", []):
         if "source" not in p:
+            if any(d.split(" ")[0] in {q["name"] for q in local} for d in p.get("dependencies", [])):
+                lock.unsupported = "this Cargo.lock has local crates that depend on each other, and Blast shows what they pull in as direct dependencies without the local hop"
             for d in p.get("dependencies", []):
                 t = resolve(d)
                 if t:
@@ -385,6 +405,14 @@ _OTHER_PLATFORMS = [{"sys_platform": s, "platform_system": ps, "os_name": o} for
                      ("freebsd", "FreeBSD", "posix"), ("freebsd13", "FreeBSD", "posix"), ("cygwin", "CYGWIN_NT-10.0", "posix"), ("aix", "AIX", "posix"), ("sunos5", "SunOS", "posix"))]
 
 
+_OLDER = ["2.7", "3.5", "3.6", "3.7"]  # Pythons below the ones tried: a marker branch that is only true there never shows in the diff
+
+
+def _older_python(marker: str) -> bool:
+    m = Marker(marker)
+    return any(m.evaluate({**e, "python_version": py, "python_full_version": f"{py}.0"}) for py in _OLDER for e in _PLATFORMS.values())
+
+
 def _other_platform(marker: str, active: bool, python: str | None = None) -> bool:
     """Does a platform marker depend on a system Blast does not model (FreeBSD and the like)? Then a move to or from it is invisible."""
     if not re.search(r"sys_platform|platform_system|os_name", marker):
@@ -418,7 +446,7 @@ def parse_requirements(path: str, project: str, python: str | None = None, platf
                 active = _marker_active(m.group(3), python, platform) if m.group(3) else True
                 if m.group(3) and not platform and _other_platform(m.group(3), active, python):
                     lock.axis_markers.add((_norm(m.group(1)), " ".join(m.group(3).split()), m.group(2)))
-                if m.group(3) and not active and not python and "python_" in m.group(3):  # false for every Python tried: a pin for an older Python is invisible
+                if m.group(3) and not python and "python_" in m.group(3) and (not active or _older_python(m.group(3))):  # a branch for a Python outside the ones tried is invisible
                     lock.axis_markers.add((_norm(m.group(1)), " ".join(m.group(3).split()), m.group(2)))
             except InvalidMarker:
                 lock.skipped.append(line)

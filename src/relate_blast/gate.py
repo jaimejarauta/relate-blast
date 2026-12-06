@@ -73,9 +73,9 @@ def baseline_gap(old: Lock) -> str | None:
     return None
 
 
-def uncovered(store: Store, lock: Lock) -> list[str]:
+def uncovered(store: Store, lock: Lock, asked: set | None = None) -> list[str]:
     """Candidate package versions OSV was never queried for (not merely absent from the graph)."""
-    asked = advisories.queried(store)
+    asked = advisories.queried(store) if asked is None else asked
     return sorted(i for i, (n, v) in lock.packages.items() if advisories.queried_id(lock.ecosystem, n, v) not in asked)
 
 
@@ -102,6 +102,11 @@ def _worst(rows: list[dict]) -> str:
 
 def lockfile_verdict(store: Store, project: str, candidate: str, python: str | None = None, platform: str | None = None) -> dict:
     """Gate for an agent: does the candidate lockfile add affected versions to what ``project`` has now?"""
+    with store.snapshot():  # records and coverage from one view: a refresh in between must not lend new coverage to old records
+        return _lockfile_verdict(store, project, candidate, python, platform)
+
+
+def _lockfile_verdict(store: Store, project: str, candidate: str, python: str | None, platform: str | None) -> dict:
     if not advisories.has_feed(store):
         return {"verdict": "inconclusive", "reason": "No advisory feed is loaded, so nothing can be checked. Load one first."}
     recs = advisories.export_records(store)
@@ -137,7 +142,8 @@ def lockfile_verdict(store: Store, project: str, candidate: str, python: str | N
     elif introduced:
         top = out["new_findings"][0]
         out.update(verdict="fail", reason=f"Fail: the change adds {len(introduced)} new finding(s), the worst {_worst(introduced)}, "
-                   f"for example {top['advisory']} on {top['package']}. It removes {len(resolved)}. {scope}")
+                   f"for example {top['advisory']} on {top['package']}."
+                   + ("" if axis or new.skipped else f" It removes {len(resolved)}.") + f" {scope}")
     elif axis:
         out.update(verdict="inconclusive", reason=f"Inconclusive: {axis} {scope}")
     elif (gap := uncovered(store, new)):
@@ -147,8 +153,11 @@ def lockfile_verdict(store: Store, project: str, candidate: str, python: str | N
         out.update(verdict="inconclusive", reason=f"Inconclusive: {len(new.skipped) + len(old.skipped)} requirement line(s) in the current or the candidate file have no exact pin and were not checked. {scope}")
     else:
         out.update(verdict="pass", reason=f"Pass: the change adds no new finding and removes {len(resolved)}. {scope}")
-    if out["verdict"] == "inconclusive":
-        out.pop("resolved")  # an incomplete comparison cannot confirm a removal
+    if out["verdict"] == "inconclusive":  # an incomplete comparison confirms neither a removal nor a new finding
+        out.pop("resolved")
+        out["possibly_introduced"], out["possibly_new_findings"] = out.pop("introduced"), out.pop("new_findings")
+    elif axis or new.skipped:
+        out.pop("resolved")  # a failure is confirmed by the new findings; the removal count came from a partial comparison
     return out
 
 

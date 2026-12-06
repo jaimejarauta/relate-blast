@@ -1778,3 +1778,114 @@ def test_truncation_hint_names_only_arguments_the_tool_takes():
     rows = list(range(500))
     assert "min_severity" in mcp_server._cap(rows)["hint"]
     assert "min_severity" not in mcp_server._cap(rows, narrow="the command line lists them all")["hint"]
+
+
+def test_equivalent_pypi_pins_are_one_shared_package_and_one_fix_step(tmp_path):
+    s = Store(":memory:")
+    ingest.scan_paths(s, [_reqs(tmp_path, "a", "PyYAML==5.3\n")], project="a")
+    ingest.scan_paths(s, [_reqs(tmp_path, "b", "pyyaml==5.3.0\n")], project="b")
+    advisories.load_records(s, [{"id": "GHSA-yaml", "aliases": [], "ecosystem": "PyPI", "package": "pyyaml", "severity": "HIGH",
+                                 "summary": "bad", "ranges": [{"introduced": "0", "fixed": "5.4"}], "versions": []}], [])
+    sh = analysis.shared_exposure(s)
+    assert len(sh) == 1 and sh[0]["projects"] == ["a", "b"]
+    steps = analysis.fix_plan(s)["steps"]
+    assert len(steps) == 1 and steps[0]["projects"] == ["a", "b"]
+
+
+def test_poetry_legacy_dev_dependencies_are_roots(tmp_path):
+    db = _feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    lock = '[[package]]\nname = "pillow"\nversion = "9.5.0"\n[[package]]\nname = "six"\nversion = "1.0"\n'
+    old = _poetry(tmp_path, "o", ["six"], lock)
+    new = _poetry(tmp_path, "n", ["six"], lock)
+    open(new.replace("poetry.lock", "pyproject.toml"), "a").write('[tool.poetry.dev-dependencies]\npillow = "9.5.0"\n')
+    assert _diff_code(db, old, new) == 1
+
+
+def test_uv_root_dependency_moved_from_extra_to_default_is_inconclusive(tmp_path):
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    pil = '[[package]]\nname = "pillow"\nversion = "9.5.0"\nsource = { registry = "x" }\n'
+    head = 'version = 1\n[[package]]\nname = "app"\nversion = "0.1"\nsource = { virtual = "." }\n'
+    paths = []
+    for n, root in (("o", '[package.optional-dependencies]\nfast = [{ name = "pillow" }]\n'), ("n", 'dependencies = [{ name = "pillow" }]\n')):
+        (tmp_path / n).mkdir()
+        (tmp_path / n / "uv.lock").write_text(head + root + pil)
+        paths.append(str(tmp_path / n / "uv.lock"))
+    assert _diff_code(db, *paths) == 2
+    assert _diff_code(db, paths[0], paths[0]) == 0
+
+
+def test_scan_of_an_npm_workspace_warns_that_the_graph_is_incomplete(tmp_path, capsys):
+    from relate_blast import cli
+    p = _write_json(tmp_path, "ws", "package-lock.json", {"lockfileVersion": 3, "packages": {
+        "": {"workspaces": ["pkgs/*"]}, "node_modules/m": {"resolved": "pkgs/m", "link": True}, "pkgs/m": {"version": "1.0.0"}}})
+    r = ingest.scan_paths(Store(":memory:"), [os.path.dirname(p)])
+    assert r["incomplete"] and "workspaces" in r["incomplete"][0]
+    cli.main(["--db", str(tmp_path / "s.rl"), "scan", os.path.dirname(p)])
+    assert "incomplete graph" in capsys.readouterr().err
+
+
+def test_unreadable_new_line_confirms_no_removal(tmp_path, capsys):
+    db = _feed(tmp_path, ["PyPI:foo@1"], pkgs=("foo",))
+    old = _reqs(tmp_path, "o", "foo==1\n")
+    new = _reqs(tmp_path, "n", "foo>=1\n")
+    assert _diff_code(db, old, new) == 2
+    out = capsys.readouterr().out
+    assert "  - " not in out and "not reliable" in out
+
+
+def test_requirements_marker_widened_to_an_older_python_is_inconclusive(tmp_path):
+    db = _feed(tmp_path, ["PyPI:foo@1"], pkgs=("foo",))
+    old = _reqs(tmp_path, "o", "foo==1 ; python_version == '3.12'\n")
+    new = _reqs(tmp_path, "n", "foo==1 ; python_version == '3.12' or python_version == '3.7'\n")
+    assert _diff_code(db, old, new) == 2
+    assert _diff_code(db, old, old) == 0
+
+
+def test_cargo_local_crate_chain_is_disclosed(tmp_path):
+    (tmp_path / "Cargo.lock").write_text('version = 3\n[[package]]\nname = "app"\nversion = "0.1.0"\ndependencies = ["helper"]\n'
+        '[[package]]\nname = "helper"\nversion = "0.1.0"\ndependencies = ["serde 1.0.0"]\n'
+        '[[package]]\nname = "serde"\nversion = "1.0.0"\nsource = "registry+x"\n')
+    assert "local crates" in parse_lockfile(str(tmp_path / "Cargo.lock")).unsupported
+
+
+def test_exposure_and_fix_refuse_a_missing_store_and_a_missing_feed(tmp_path, capsys):
+    from relate_blast import cli
+    for cmd in ("exposure", "fix"):
+        db = str(tmp_path / f"{cmd}.rl")
+        with pytest.raises(SystemExit) as e:
+            cli.main(["--db", db, cmd])
+        assert e.value.code == 2 and not os.path.exists(db)
+    ingest.scan_paths(Store(str(tmp_path / "nofeed.rl")), [_reqs(tmp_path, "a", "foo==1\n")])
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", str(tmp_path / "nofeed.rl"), "fix"])
+    assert e.value.code == 2 and "no advisory feed" in capsys.readouterr().err
+
+
+def test_gate_reads_records_and_coverage_in_one_snapshot(tmp_path, monkeypatch):
+    from relate_blast import cli
+    db = _feed(tmp_path, ["PyPI:foo@1"], pkgs=("foo",))
+    old, new = _reqs(tmp_path, "o", "foo==1\n"), _reqs(tmp_path, "n", "foo==1\n")
+    inside, seen = [0], []
+    snap = Store.snapshot
+    from contextlib import contextmanager
+
+    @contextmanager
+    def counting(self):
+        inside[0] += 1
+        with snap(self):
+            yield
+        inside[0] -= 1
+    monkeypatch.setattr(Store, "snapshot", counting)
+    for name in ("export_records", "queried"):
+        orig = getattr(advisories, name)
+        monkeypatch.setattr(advisories, name, lambda s, _o=orig, _n=name: (seen.append((_n, inside[0])), _o(s))[1])
+    try:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new"])
+    except SystemExit:
+        pass
+    assert ("export_records", 1) in seen and ("queried", 1) in seen
+
+
+def test_viewer_says_the_drill_ignores_the_project_filter(tiny):
+    assert "not only app" in viz.build(tiny, project="app")
+    assert "not only" not in viz.build(tiny)

@@ -6,7 +6,7 @@ Then it suggests upgrades that could fix the most serious problems first.
 
 And for any package, it says why it is there, even buried behind a dev server.
 
-Before you merge, compare the new lockfile with the old. This one removes some findings, but brings in more, mostly through axios. With the fail flag, that same command stops a CI run.
+Before you merge, compare the new lockfile with the old. This one removes some findings, but brings in more, mostly on axios. With the fail flag, that same command returns an error CI can use to block the merge.
 
 The same graph, as one offline page. Pick a package, and the projects it reaches sit around it. Click a project, and its chain lights up, with the upgrade to try.
 

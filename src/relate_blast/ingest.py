@@ -95,7 +95,7 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
     with store.session(write=True) as db:
         skipped = _disambiguate(db, locks)
         if not locks:  # everything was skipped: nothing to write, prune or relink
-            return {"projects": [], "packages": 0, "edges": 0, "affects": 0, "skipped": skipped, "unpinned": []}
+            return {"projects": [], "packages": 0, "edges": 0, "affects": 0, "skipped": skipped, "unpinned": [], "incomplete": []}
         _keep_other_lockfiles(db, locks)
         _split_colliding(locks)
         with transaction(db):  # a failure part-way leaves the graph as it was
@@ -106,6 +106,7 @@ def ingest(store: Store, locks: list[Lock]) -> dict:
         "edges": sum(len(lk.edges) for lk in locks),
         "affects": n_aff,
         "skipped": skipped,
+        "incomplete": [f"{_key(lk.lockfile)}: {lk.unsupported}" for lk in locks if lk.unsupported],  # graph known to omit packages: a clean report is not proof
         "unpinned": [f"{_key(lk.lockfile)}: {line}" for lk in locks for line in lk.skipped],  # requirement lines with no exact pin: in no graph
     }
 

@@ -44,6 +44,8 @@ def cmd_scan(a, store):
     r = ingest.scan_paths(store, a.paths, a.name, a.python, a.platform)
     for msg in r["skipped"]:
         print(f"skipped: {clean(msg)}", file=sys.stderr)
+    for msg in r["incomplete"]:
+        print(f"warning: incomplete graph, so a clean exposure report is not proof. {clean(msg)}", file=sys.stderr)
     if r["unpinned"]:
         print(f"warning: {len(r['unpinned'])} requirement line(s) have no exact pin and are not in the graph, e.g. {clean(r['unpinned'][0])!r}", file=sys.stderr)
     if r["projects"]:
@@ -86,6 +88,9 @@ def cmd_exposure(a, store):
 
 
 def cmd_fix(a, store):
+    if not advisories.has_feed(store):  # without advisory data "0 exposures" would read as a clean result
+        print("blast: no advisory feed loaded: run `blast advisories load` or `blast advisories sync`; there is nothing to plan yet", file=sys.stderr)
+        sys.exit(2)
     plan = analysis.fix_plan(store, a.project, a.min_severity)
     if a.json:
         print(json.dumps(plan, indent=1))
@@ -159,12 +164,13 @@ def cmd_check(a, store):
 
 
 def cmd_diff(a, store):
-    recs = advisories.export_records(store)
-    if not advisories.has_feed(store):
+    with store.snapshot():  # records, feed flag and coverage from one view
+        recs, feed, asked = advisories.export_records(store), advisories.has_feed(store), advisories.queried(store)
+    if not feed:
         print("error: no advisory feed is loaded (run `blast advisories load` or `blast advisories sync` first); refusing to report a clean diff", file=sys.stderr)
         sys.exit(2)
     old, new_lock, new, gone, steady = gate.compare(recs, a.old, a.new, a.python, a.platform)
-    gap = gate.uncovered(store, new_lock)
+    gap = gate.uncovered(store, new_lock, asked)
     if gap and a.sync:  # ask osv.dev about the candidate's versions too, then compare again
         triples = [(new_lock.ecosystem, *new_lock.packages[i]) for i in gap]
         recs = advisories.dedupe(recs + advisories.fetch_osv(triples))
@@ -173,18 +179,19 @@ def cmd_diff(a, store):
         old, new_lock, new, gone, steady = gate.compare(recs, a.old, a.new, a.python, a.platform)
         gap = []
     axis = gate.open_axis_change(old, new_lock)
+    partial = bool(axis or gap or old.skipped or new_lock.skipped or gate.baseline_gap(old))  # something was not read: no removal is confirmed
     print(f"{a.old} -> {a.new}")
-    if axis:  # the targets were not all compared, so a "resolved" or "unchanged" count would mislead
-        print(f"  introduced: {len(new)}   resolved and unchanged: not reliable, see below")
+    if partial:  # a "resolved" or "unchanged" count, and a "new" finding, would mislead
+        print(f"  introduced: {len(new)}{' (not all confirmed new)' if old.skipped or gate.baseline_gap(old) else ''}   resolved and unchanged: not reliable, see below")
     else:
         print(f"  introduced: {len(new)}   resolved: {len(gone)}   unchanged: {steady}")
     if len(new) > 20:
         print(f"  showing 20 of {len(new)} introduced exposures")
-    if len(gone) > 20:
+    if len(gone) > 20 and not partial:
         print(f"  showing 20 of {len(gone)} resolved exposures")
     for r in sorted(new, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
         print(c("  + ", "31") + f"{clean(r['severity']):<8} {clean(r['advisory'])}  via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
-    for r in ([] if axis else sorted(gone, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]):  # with open targets a "resolved" row is not confirmed
+    for r in ([] if partial else sorted(gone, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]):  # with open targets a "resolved" row is not confirmed
         print(c("  - ", "32") + f"{clean(r['severity']):<8} {clean(r['advisory'])}  was via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
     print("  coverage: advisories come from the loaded feed (data/osv-snapshot.json or the last sync); a version it was never queried for can hide an advisory.")
     for lk, path in ((old, a.old), (new_lock, a.new)):
@@ -321,7 +328,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     a = build_parser().parse_args(argv)
-    reads = a.cmd in ("shared", "why", "check", "drill", "spof", "viz", "query", "stats") or (a.cmd == "diff" and not a.sync)
+    reads = a.cmd in ("exposure", "fix", "shared", "why", "check", "drill", "spof", "viz", "query", "stats") or (a.cmd == "diff" and not a.sync)
     if reads and a.db != ":memory:" and not os.path.exists(a.db):  # a typo in --db must not create an empty store that then looks clean
         print(f"blast: store {a.db} does not exist; scan a project first or point --db at the bundled data/blast.rl", file=sys.stderr)
         sys.exit(2)

@@ -124,6 +124,16 @@ def finding_key(r: dict) -> tuple:
     return (r["advisory"], eco, _canon(eco, name), ver)
 
 
+def same_ids(store: Store) -> dict[str, str]:
+    """Package id -> one representative id, so PyYAML 5.3 and pyyaml 5.3.0 (one PyPI release) are one node for grouping."""
+    rep: dict[tuple, str] = {}
+    out: dict[str, str] = {}
+    for r in sorted(store.run("MATCH (p:Package) RETURN p.id AS id"), key=lambda r: r["id"]):
+        k = finding_key({"advisory": "", "package": r["id"]})[1:]
+        out[r["id"]] = rep.setdefault(k + (r["id"].partition("#")[2],), r["id"])
+    return out
+
+
 def diff_rows(before: list[dict], after: list[dict]) -> tuple[list[dict], list[dict], int]:
     """Introduced, resolved and unchanged exposure between two summarized row sets.
 
@@ -177,6 +187,9 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
     with store.snapshot():  # exposure rows and advisory index from one consistent view
         all_rows = exposure(store, project)
         index = advisory_index(store)
+        same = same_ids(store)
+    all_rows = [{**r, "package": same.get(r["package"], r["package"]), "direct": same.get(r["direct"], r["direct"]),
+                 "chain": [same.get(c, c) for c in r["chain"]]} for r in all_rows]  # equivalent PyPI pins share one step
     floor = sev_rank(min_severity) if min_severity else 0
     rows = [r for r in all_rows if sev_rank(r["severity"]) >= floor]
     chains: dict[tuple, list[list[str]]] = defaultdict(list)
@@ -324,11 +337,14 @@ RETURN v.ecosystem + ':' + v.name + '@' + v.version AS package, collect(DISTINCT
 
 def shared_exposure(store: Store, min_projects: int = 2) -> list[dict]:
     """Vulnerable package versions that sit in the graph of several projects at once (one upgrade, many fixes)."""
-    out = [  # grouped by ecosystem:name@version, so an npm "#n" copy counts as the same version
-        {"package": r["package"], "projects": sorted(r["projects"]), "advisory_count": len(r["advisories"])}
-        for r in store.run(SHARED_CYPHER)
-        if len(set(r["projects"])) >= min_projects
-    ]
+    with store.snapshot():
+        rows, same = store.run(SHARED_CYPHER), same_ids(store)
+    g: dict[str, dict] = {}  # grouped by ecosystem:name@version, so an npm "#n" copy and an equivalent PyPI pin count as one version
+    for r in rows:
+        e = g.setdefault(same.get(r["package"], r["package"]).split("#")[0], {"projects": set(), "advisories": set()})
+        e["projects"].update(r["projects"])
+        e["advisories"].update(r["advisories"])
+    out = [{"package": k, "projects": sorted(e["projects"]), "advisory_count": len(e["advisories"])} for k, e in g.items() if len(e["projects"]) >= min_projects]
     out.sort(key=lambda e: (-len(e["projects"]), -e["advisory_count"], e["package"]))
     return out
 

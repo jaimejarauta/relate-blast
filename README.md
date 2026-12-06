@@ -2,7 +2,7 @@
 
 Blast loads the lockfiles you have into one local graph, so you can see which projects a bad package reaches before you change anything. A lockfile is the file that pins every package version a project installs. The graph is a single [Relate](https://relatedb.ai) file (Neo4j's embedded graph database), and Blast joins it with public advisories from OSV. It ships as a command line tool, an offline HTML viewer and an MCP server, so a coding agent can ask before it edits a lockfile.
 
-Demo video (1:37): https://youtu.be/efcIhFDaz5E
+Demo video (1:39): https://youtu.be/efcIhFDaz5E
 
 ![Blast radius view: the vulnerable package in the centre, dependency chains running out to the project](docs/shots/02-upgrade-path.png)
 
@@ -43,9 +43,8 @@ What Blast adds is one store for every project's dependency graph, so questions 
 | Is a vulnerable package shared? | Each project is reported on its own. | `lodash@4.17.15` is one node reached by `legacy-build`, `webshop` and `admin-portal`. `express@4.17.1` is reached by two of them. One upgrade decision covers several repositories (`blast shared`). |
 | Will this change make things worse? | You audit the new lockfile after you have it. | Blast compares a candidate lockfile with the current one (`blast diff`). `--fail-on-new` makes it fail in CI. |
 | Can my coding agent ask first? | Per-repository output. | An MCP server with read-only Cypher (`check_blast_radius`, `fix_plan`, `shared_exposure` and more). |
-| Can I ask something new? | You process JSON yourself. | `blast query "MATCH ..."` on a plain `.rl` file. |
 
-For the demo candidate, the diff removes 23 findings and adds 36. A finding is one advisory on one package version. Most of the new ones, 27, are in `axios`. In eight of the 23 removals, the same advisory still affects the package at another version.
+For the demo candidate, the diff removes 23 findings and adds 36. A finding is one advisory on one package version. Most of the new ones, 27, are on `axios`. In eight of the 23 removals, the same advisory still affects the package at another version.
 
 ### The main Cypher Blast runs
 

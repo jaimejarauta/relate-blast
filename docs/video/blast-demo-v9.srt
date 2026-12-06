@@ -19,33 +19,33 @@ Then it suggests upgrades that could fix the most serious problems first.
 And for any package, it says why it is there, even buried behind a dev server.
 
 6
-00:00:36,466 --> 00:00:44,338
-Before you merge, compare the new lockfile with the old. This one removes some findings, but brings in more, mostly through axios.
+00:00:36,466 --> 00:00:44,288
+Before you merge, compare the new lockfile with the old. This one removes some findings, but brings in more, mostly on axios.
 
 7
-00:00:44,788 --> 00:00:48,044
-With the fail flag, that same command stops a CI run.
+00:00:44,738 --> 00:00:49,971
+With the fail flag, that same command returns an error CI can use to block the merge.
 
 8
-00:00:49,844 --> 00:00:55,478
+00:00:51,771 --> 00:00:57,405
 The same graph, as one offline page. Pick a package, and the projects it reaches sit around it.
 
 9
-00:00:55,928 --> 00:00:59,401
+00:00:57,855 --> 00:01:01,328
 Click a project, and its chain lights up, with the upgrade to try.
 
 10
-00:01:06,201 --> 00:01:13,259
+00:01:08,128 --> 00:01:15,186
 It also runs as an MCP server. Started read-only, the tool that ingests lockfiles is not even offered.
 
 11
-00:01:13,709 --> 00:01:19,898
+00:01:15,636 --> 00:01:21,818
 This is the call an agent makes before it touches a dependency, here from a plain inspector, on lodash.
 
 12
-00:01:24,198 --> 00:01:28,455
+00:01:26,118 --> 00:01:30,375
 Under it all is one plain Relate file. Query the stored graph with Cypher.
 
 13
-00:01:28,905 --> 00:01:34,675
+00:01:30,825 --> 00:01:36,595
 Blast is free, open source, and built on Relate. Clone it, and follow the quick start in the README.
