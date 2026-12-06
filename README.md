@@ -2,7 +2,7 @@
 
 Blast loads the lockfiles you have into one local graph, so you can see which projects a bad package reaches before you change anything. A lockfile is the file that pins every package version a project installs. The graph is a single [Relate](https://relatedb.ai) file (Neo4j's embedded graph database), and Blast joins it with public advisories from OSV. It ships as a command line tool, an offline HTML viewer and an MCP server, so a coding agent can ask before it edits a lockfile.
 
-Demo video (88 s): https://youtu.be/efcIhFDaz5E
+Demo video (1:37): https://youtu.be/efcIhFDaz5E
 
 ![Blast radius view: the vulnerable package in the centre, dependency chains running out to the project](docs/shots/02-upgrade-path.png)
 
@@ -265,9 +265,10 @@ The tests cover the parsers on real lockfiles, version ranges, path and diamond 
 
 This project was written with AI coding assistants during the contest period. Third-party code and data:
 
-- `relate-db` (Relate, Apache-2.0) and the `mcp` Python SDK (MIT)
+- `relate-db` (Relate, Apache-2.0), the `mcp` Python SDK (MIT) and `packaging` (Apache-2.0 or BSD)
 - advisory data from OSV.dev (GHSA, PYSEC, RUSTSEC; see `data/NOTICE.md`)
 - Kokoro-82M (Apache-2.0), which voices the demo video locally and is not part of the runtime
+- music in the demo video: "Blip Stream" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
 
 The project was started on 2026-11-29, and no earlier code is reused. The Relate name is used only to identify the product.
 

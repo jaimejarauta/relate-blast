@@ -135,7 +135,7 @@ def cmd_cypher(a, store):
 def cmd_why(a, store):
     rows = analysis.why(store, a.package, a.project)
     if not rows:
-        print(f"{a.package}: not in the graph")
+        print(f"{clean(a.package)}: not in the graph")
     for r in rows:
         print(f"{clean(r['project'])}: " + " -> ".join(short(x) if i else x for i, x in enumerate(r["chain"])))
 
@@ -146,7 +146,7 @@ def cmd_check(a, store):
         print(json.dumps(r, indent=1))
         return
     if not r["found"]:
-        print(f"{a.package}: not in the graph (scan a project that uses it first)")
+        print(f"{clean(a.package)}: not in the graph (scan a project that uses it first)")
         return
     for p in r["results"]:
         print(f"{clean(p['package'])}  {p['verdict']}  | {p['transitive_dependents']} transitive dependents in {clean(', '.join(p['projects_affected'])) or '-'}")

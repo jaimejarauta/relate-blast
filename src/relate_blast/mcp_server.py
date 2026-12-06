@@ -12,9 +12,9 @@ from .store import DEFAULT_DB, Store
 ROW_LIMIT = 50
 
 
-def _cap(rows: list, limit: int = ROW_LIMIT) -> dict:
+def _cap(rows: list, limit: int = ROW_LIMIT, narrow: str = "narrow with project= or min_severity=") -> dict:
     return {"rows": rows[:limit], "total": len(rows), "truncated": len(rows) > limit,
-            **({"hint": f"showing {limit} of {len(rows)}; narrow with project= or min_severity="} if len(rows) > limit else {})}
+            **({"hint": f"showing {limit} of {len(rows)}; {narrow}"} if len(rows) > limit else {})}
 
 
 def _plain(v):
@@ -71,7 +71,7 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
     @mcp.tool()
     def shared_exposure() -> dict:
         """Vulnerable package versions present in several projects at once: the same package version is in each of those projects."""
-        return _cap(analysis.shared_exposure(store))
+        return _cap(analysis.shared_exposure(store), narrow="the command line lists them all")
 
     @mcp.tool()
     def check_blast_radius(package: str, ecosystem: str | None = None) -> dict:
@@ -106,7 +106,7 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
     @mcp.tool()
     def why_package(package: str, project: str | None = None) -> dict:
         """Shortest dependency chain(s) explaining why `name` or `name@version` is in a project."""
-        return _cap(analysis.why(store, package, project))
+        return _cap(analysis.why(store, package, project), narrow="narrow with project=")
 
     if not read_only:
         @mcp.tool()

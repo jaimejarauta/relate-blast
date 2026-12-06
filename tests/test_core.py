@@ -1771,3 +1771,10 @@ def test_rescan_reads_siblings_for_their_own_projects_target(tmp_path):
     ingest.ingest(s, [parse_lockfile(paths["X"], "X", None, "linux"), parse_lockfile(paths["Y"], "Y")])  # rescan both in one call
     n = lambda p: s.run("MATCH (:Project {name: $p})-[:DIRECT]->(k:Package {name: 'pillow'}) RETURN count(k) AS n", {"p": p})[0]["n"]
     assert n("X") == 0 and n("Y") == 1  # Y has no target, so its sibling must not inherit X's linux
+
+
+def test_truncation_hint_names_only_arguments_the_tool_takes():
+    from relate_blast import mcp_server
+    rows = list(range(500))
+    assert "min_severity" in mcp_server._cap(rows)["hint"]
+    assert "min_severity" not in mcp_server._cap(rows, narrow="the command line lists them all")["hint"]

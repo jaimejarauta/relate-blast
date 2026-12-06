@@ -36,7 +36,7 @@ NARR = {
     "mcp": [
         ("It also runs as an [MCP](/ˌɛmsˌipˈi/) server. Started read-only, the tool that ingests lockfiles is not even offered.",
          "It also runs as an MCP server. Started read-only, the tool that ingests lockfiles is not even offered."),
-        ("This is the call an agent makes before it touches a dependency, here from a plain inspector, on lodash.",
+        (f"This is the call an agent makes before it touches a dependency, here from a plain inspector, on {L}.",
          "This is the call an agent makes before it touches a dependency, here from a plain inspector, on lodash."),
     ],
     "end": [

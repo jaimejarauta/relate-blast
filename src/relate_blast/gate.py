@@ -120,7 +120,7 @@ def lockfile_verdict(store: Store, project: str, candidate: str, python: str | N
     if os.path.samefile(current, candidate):
         return {"verdict": "inconclusive", "reason": f"The candidate is the same file the graph was scanned from ({base}), so an in-place edit has no baseline. "
                 "Edit a copy instead, and keep the scanned file as it was."}
-    if want is None or ingest._sha(current) != want:
+    if not want or ingest._sha(current) != want:
         return {"verdict": "inconclusive", "reason": f"The {base} on disk is not the one the graph was scanned from, so it is not a trusted baseline. "
                 "Restore the old version (for example git show HEAD:<path>), rescan the project, then pass the edited file as a copy. "
                 "Or compare two files directly with `blast diff OLD NEW`."}
