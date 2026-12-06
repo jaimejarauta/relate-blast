@@ -258,8 +258,10 @@ def fetch_osv(packages: list[tuple[str, str, str]]) -> list[dict]:
     records: list[dict] = []
     for vid in sorted(ids):
         for rec in normalize(_get(f"{OSV}/vulns/{vid}")):
-            if not rec["ranges"] and not rec["versions"]:  # e.g. only a GIT range: osv.dev still matched the exact version we asked for
-                rec["versions"] = sorted({v for e, n, v in ids[vid] if (e, n) == (rec["ecosystem"], _canon(rec["ecosystem"], rec["package"]))})
+            # osv.dev matched these exact versions; keep each one our normalised ranges and list cannot represent (a GIT range, say)
+            miss = {v for e, n, v in ids[vid] if (e, n) == (rec["ecosystem"], _canon(rec["ecosystem"], rec["package"]))
+                    and in_ranges(v, rec["ranges"], rec["versions"], e) is None}
+            rec["versions"] = sorted({*rec["versions"], *miss})
             records.append(rec)
     asked = {(e, _canon(e, n)) for e, n, _ in packages}
     return dedupe([r for r in records if (r["ecosystem"], _canon(r["ecosystem"], r["package"])) in asked])

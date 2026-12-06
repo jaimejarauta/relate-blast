@@ -20,7 +20,7 @@ If you keep several projects, the useful security questions cover all of them. W
 ### What it does
 In the demo, with `blast drill npm:braces`, three of the five projects reach it, all two levels down, and Blast prints the shortest chain for each.
 
-To do that, Blast loads the lockfiles you have (npm, uv, Poetry, pinned `requirements.txt` and Cargo) into one local graph. A lockfile is the file that pins every package version a project installs. The graph is one Relate file, joined with public advisory data from OSV. Projects depend on packages, packages depend on other packages, and advisories affect package versions. We call a vulnerable version that sits anywhere in a project's dependency graph an exposure.
+To do that, Blast loads the lockfiles you have (npm, uv, Poetry, pinned `requirements.txt` and Cargo) into one local graph. A lockfile is the file that pins every package version a project installs. The graph is one Relate file, joined with public advisory data from OSV. Projects depend on packages, packages depend on other packages, and advisories affect package versions. We call a vulnerable version that sits anywhere in a project's dependency graph an exposure. The upgrade plan counts the same advisory on the same package version once for each project it affects, so "two thirds of all exposures" below means two thirds of those per-project counts.
 
 Scanners such as `npm audit`, `pip-audit` and Dependabot work one project at a time, and servers such as GUAC and Dependency-Track need SBOMs and a running service. Blast needs neither. It does not find more flaws than those tools, because its advisory data overlaps with theirs and it matches by package version.
 

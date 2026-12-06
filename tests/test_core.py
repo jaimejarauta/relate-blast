@@ -1616,3 +1616,97 @@ def test_drill_counts_projects_without_direct_dependencies(tmp_path):
     ingest.scan_paths(s, [_reqs(tmp_path, "b", "foo>=1\n")], project="two")
     d = reach.drill(s, "pillow")
     assert (d["total_projects"], d["of"]) == (1, 2)
+
+
+# ---- codex17 fixes ----
+
+def _write_json(tmp_path, name, fname, obj):
+    (tmp_path / name).mkdir(exist_ok=True)
+    (tmp_path / name / fname).write_text(json.dumps(obj))
+    return str(tmp_path / name / fname)
+
+
+def test_npm_libc_change_is_inconclusive(tmp_path):
+    db = str(tmp_path / "n.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-t", "aliases": [], "ecosystem": "npm", "package": "foo", "severity": "HIGH", "summary": "x",
+                                         "ranges": [{"introduced": "0", "fixed": "9"}], "versions": []}], ["npm:foo@1.0.0"])
+    mk = lambda n, libc: _write_json(tmp_path, n, "package-lock.json", {"lockfileVersion": 3, "packages": {
+        "": {"dependencies": {"foo": "1.0.0"}}, "node_modules/foo": {"version": "1.0.0", "optional": True, "os": ["linux"], "libc": [libc]}}})
+    a, b = mk("o", "glibc"), mk("n", "musl")
+    assert _diff_code(db, a, b) == 2
+    assert _diff_code(db, a, a) == 0
+
+
+def test_uv_resolution_markers_change_is_inconclusive(tmp_path):
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    paths = []
+    for n, mk in (("o", "sys_platform == 'linux'"), ("n", "sys_platform == 'darwin'")):
+        p = _uv(tmp_path, n, "python_version >= '3.8'")
+        text = open(p).read().replace("version = 1\n", f'version = 1\nresolution-markers = ["{mk}"]\n', 1)
+        open(p, "w").write(text)
+        paths.append(p)
+    assert _diff_code(db, *paths) == 2
+    assert _diff_code(db, paths[0], paths[0]) == 0
+
+
+def test_requirements_marker_adding_android_is_inconclusive(tmp_path):
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    old = _reqs(tmp_path, "o", 'pillow==9.5.0 ; sys_platform == "linux"\n')
+    new = _reqs(tmp_path, "n", 'pillow==9.5.0 ; sys_platform == "linux" or sys_platform == "android"\n')
+    assert _diff_code(db, old, new) == 2
+
+
+def test_poetry_requires_python_widening_is_inconclusive(tmp_path):
+    db = _feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    paths = []
+    for n, rp in (("o", ">=3.12"), ("n", ">=3.11")):
+        p = _poetry(tmp_path, n, ["pillow"], '[[package]]\nname = "pillow"\nversion = "9.5.0"\n')
+        open(p.replace("poetry.lock", "pyproject.toml"), "a").write(f'requires-python = "{rp}"\n')
+        paths.append(p)
+    assert _diff_code(db, *paths) == 2
+    assert _diff_code(db, paths[0], paths[0]) == 0
+
+
+def test_poetry_extra_dependency_is_reachable(tmp_path):
+    db = _feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    lock = '[[package]]\nname = "pillow"\nversion = "9.5.0"\n[[package]]\nname = "six"\nversion = "1.0"\n'
+    old = _poetry(tmp_path, "o", ["six"], lock)
+    new = _poetry(tmp_path, "n", ["six"], lock)
+    open(new.replace("poetry.lock", "pyproject.toml"), "a").write('[project.optional-dependencies]\nfast = ["pillow"]\n')
+    assert _diff_code(db, old, new) == 1
+
+
+def test_nested_npm_collision_does_not_blame_a_shared_parent(tmp_path):
+    one = _write_json(tmp_path, "a", "package-lock.json", {"lockfileVersion": 3, "packages": {
+        "": {"dependencies": {"parent": "1"}}, "node_modules/parent": {"version": "1.0.0", "dependencies": {"middle": "1"}},
+        "node_modules/middle": {"version": "1.0.0", "dependencies": {"leaf": "1"}}, "node_modules/leaf": {"version": "1.0.0"}}})
+    two = _write_json(tmp_path, "b", "package-lock.json", {"lockfileVersion": 3, "packages": {
+        "": {"dependencies": {"other": "1"}}, "node_modules/other": {"version": "1.0.0", "dependencies": {"parent": "1"}},
+        "node_modules/parent": {"version": "1.0.0", "dependencies": {"middle": "1"}},
+        "node_modules/middle": {"version": "1.0.0", "dependencies": {"foo": "1"}}, "node_modules/foo": {"version": "1.0.0"}}})
+    s = Store(":memory:")
+    ingest.scan_paths(s, [os.path.dirname(one), os.path.dirname(two)], project="app")
+    advisories.load_records(s, [{"id": "GHSA-t", "aliases": [], "ecosystem": "npm", "package": "foo", "severity": "HIGH", "summary": "x",
+                                 "ranges": [{"introduced": "0", "fixed": "9"}], "versions": []}], ["npm:foo@1.0.0"])
+    chains = [r["chain"] for r in analysis.exposure(s)]
+    assert chains and all(c[0] == "npm:other@1.0.0" for c in chains), chains
+
+
+def test_exact_hit_is_kept_when_the_record_lists_other_versions(monkeypatch):
+    vuln = {"id": "GHSA-git", "affected": [{"package": {"ecosystem": "PyPI", "name": "foo"}, "versions": ["2.0"],
+                                            "ranges": [{"type": "GIT", "events": [{"introduced": "0"}]}]}], "database_specific": {"severity": "HIGH"}}
+    monkeypatch.setattr(advisories, "_post", lambda url, body: {"results": [{"vulns": [{"id": "GHSA-git"}]}]})
+    monkeypatch.setattr(advisories, "_get", lambda url: vuln)
+    recs = advisories.fetch_osv([("PyPI", "foo", "1.0")])
+    assert recs and versions.in_ranges("1.0", recs[0]["ranges"], recs[0]["versions"], "PyPI") is not None
+
+
+def test_inconclusive_agent_verdict_has_no_resolved_count(tmp_path):
+    from relate_blast import gate
+    s = Store(_asked_feed(tmp_path, ["PyPI:foo@2.0"]))
+    ingest.scan_paths(s, [_reqs(tmp_path, "o", "foo>=1,<2\n")], project="app")
+    cand = tmp_path / "c"
+    cand.mkdir()
+    (cand / "requirements.txt").write_text("foo==2.0\n")
+    out = gate.lockfile_verdict(s, "app", str(cand / "requirements.txt"))
+    assert out["verdict"] == "inconclusive" and "resolved" not in out

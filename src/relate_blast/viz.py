@@ -309,13 +309,13 @@ document.getElementById('cols-note').textContent=D.shown_paths<D.total_paths?`Th
   const t=el('text',{x:16,y:4},gg);t.textContent=cut(n.label,26);wire(gg,n.label+(s?`, worst ${sevName(s)}`:''),()=>pick2(n.id));nodes[n.id]={n,gg}});
  function pick2(id){const onp=D.paths.filter(p=>p.includes(id)),inn=new Set(onp.flat()),ek=new Set();onp.forEach(p=>{for(let i=0;i<p.length-1;i++)ek.add(p[i]+'>'+p[i+1])});
   edges.forEach(x=>x.e.setAttribute('class','edge'+(ek.has(x.a+'>'+x.b)?' on':'')));Object.values(nodes).forEach(o=>o.gg.setAttribute('class','node'+(inn.has(o.n.id)?'':' dim')));
-  dt.textContent=nodes[id].n.label;detail.innerHTML=`<p>${onp.length} ${plural(onp.length,'chain runs','chains run')} through this name${onp.length>8?' (the first eight are listed)':''}:</p><pre>`+onp.slice(0,8).map(p=>esc(p.join(' -> '))).join('\n')+'</pre>'}
+  dt.textContent=nodes[id].n.label;detail.innerHTML=`<p>${onp.length} ${plural(onp.length,'chain runs','chains run')} through this name in the drawing${onp.length>8?' (the first eight are listed)':''}:</p><pre>`+onp.slice(0,8).map(p=>esc(p.join(' -> '))).join('\n')+'</pre>'}
 })();
 const pnote=t=>`<p class="mut" style="margin:0 0 6px">${t}</p>`;
 document.getElementById('plan').innerHTML=(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} known ${plural(D.uncovered,'flaw is','flaws are')} not covered by any step.`):'')+(D.plan.length?
  `<table class="fp"><tr><th>Package</th><th>Severity</th><th>Upgrade to</th><th class="n" title="the first number is what the loaded advisories show for that package alone; the larger one depends on the new release dropping vulnerable dependencies">Could clear</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
   return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td>${badge(s.worst)}</td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to):esc(s.role==='direct dependency'?'direct dependency':'parent package')}</td><td class="n">${s.own}${s.downstream?`<small>up to ${s.own+s.downstream} if the new release drops its old dependencies</small>`:''}</td></tr>`}).join('')+'</table>'
- :(D.uncovered?'<p>No safe upgrade is known for '+D.uncovered+' known '+plural(D.uncovered,'flaw','flaws')+'.</p>':'<p>No known flaws found.</p>'));
+ :(D.uncovered?'<p>The plan found no upgrade that covers '+D.uncovered+' known '+plural(D.uncovered,'flaw','flaws')+'.</p>':'<p>No known flaws found.</p>'));
 if(D.focus.length)drawFocus(Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)));else{g.innerHTML='<text x="20" y="40">No known flaws found.</text>';a1.textContent='No known flaws found.'}
 /* ---------- incident drill (ripple) ---------- */
 const g3=document.getElementById('g3');let drilled=false,timers=[],curD=0;

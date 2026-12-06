@@ -65,8 +65,8 @@ def parse_npm(path: str, project: str) -> Lock:
         if key == "" or meta.get("link") or "version" not in meta:
             continue
         nv[key] = (meta.get("name") or key.rsplit("node_modules/", 1)[-1], meta["version"])
-        if meta.get("os") or meta.get("cpu"):  # an optional package for one platform: moving it is a change the graph cannot show
-            lock.axis_markers.add((key, json.dumps({"os": meta.get("os"), "cpu": meta.get("cpu")}, sort_keys=True), meta["version"]))
+        if meta.get("os") or meta.get("cpu") or meta.get("libc"):  # an optional package for one platform: moving it is a change the graph cannot show
+            lock.axis_markers.add((key, json.dumps({k: meta.get(k) for k in ("os", "cpu", "libc")}, sort_keys=True), meta["version"]))
 
     def resolve_key(frm: str, dep: str) -> str | None:
         base = frm
@@ -138,6 +138,8 @@ def parse_uv(path: str, project: str) -> Lock:
     lock = Lock(project, "PyPI", path)
     if data.get("requires-python"):  # widening it can add installs the per-target diff never looks at
         lock.axis_markers.add(("requires-python", data["requires-python"], ""))
+    if data.get("resolution-markers") or data.get("supported-markers") or data.get("required-markers"):  # the targets uv resolved for
+        lock.axis_markers.add(("resolution", json.dumps([data.get(k) for k in ("resolution-markers", "supported-markers", "required-markers")]), ""))
     roots = []
     for p in data.get("package", []):
         src = p.get("source", {})
@@ -222,7 +224,12 @@ def parse_poetry(path: str, project: str) -> Lock:
     names: set[str] = set()
     if os.path.exists(pyproj):
         py = tomllib.load(open(pyproj, "rb"))
-        for d in py.get("project", {}).get("dependencies", []):
+        proj_t = py.get("project", {})
+        if proj_t.get("requires-python"):  # widening it can add installs the per-target diff never looks at
+            lock.axis_markers.add(("requires-python", proj_t["requires-python"], ""))
+        extras = [d for g in proj_t.get("optional-dependencies", {}).values() for d in g]
+        extras += [d for g in py.get("dependency-groups", {}).values() for d in g if isinstance(d, str)]  # extras and PEP 735 groups are roots too
+        for d in proj_t.get("dependencies", []) + extras:
             names.add(_norm(re.split(r"[ <>=!~;\[(]", d, 1)[0]))
             if ";" in d:
                 _poetry_marker(lock, f"root -> {_norm(re.split(r'[ <>=!~;\[(]', d, 1)[0])}", d)
@@ -230,6 +237,8 @@ def parse_poetry(path: str, project: str) -> Lock:
         names |= {_norm(n) for n in poet.get("dependencies", {}) if n.lower() != "python"}
         for n, spec in poet.get("dependencies", {}).items():
             _poetry_marker(lock, f"root -> {n}", spec)
+        if "python" in poet.get("dependencies", {}):
+            lock.axis_markers.add(("python", json.dumps(poet["dependencies"]["python"], sort_keys=True), ""))
         for g in poet.get("group", {}).values():
             names |= {_norm(n) for n in g.get("dependencies", {})}
             for n, spec in g.get("dependencies", {}).items():
@@ -372,7 +381,8 @@ def _marker_active(marker: str, python: str | None, platform: str | None) -> boo
 
 
 _OTHER_PLATFORMS = [{"sys_platform": s, "platform_system": ps, "os_name": o} for s, ps, o in
-                    (("freebsd", "FreeBSD", "posix"), ("freebsd13", "FreeBSD", "posix"), ("cygwin", "CYGWIN_NT-10.0", "posix"), ("aix", "AIX", "posix"), ("sunos5", "SunOS", "posix"))]
+                    (("android", "Android", "posix"), ("ios", "iOS", "posix"), ("emscripten", "Emscripten", "posix"), ("wasi", "WASI", "posix"), ("openbsd7", "OpenBSD", "posix"), ("netbsd9", "NetBSD", "posix"),
+                     ("freebsd", "FreeBSD", "posix"), ("freebsd13", "FreeBSD", "posix"), ("cygwin", "CYGWIN_NT-10.0", "posix"), ("aix", "AIX", "posix"), ("sunos5", "SunOS", "posix"))]
 
 
 def _other_platform(marker: str, active: bool, python: str | None = None) -> bool:

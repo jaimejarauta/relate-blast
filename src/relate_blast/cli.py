@@ -107,7 +107,7 @@ def cmd_fix(a, store):
         if s["reopened_by"]:
             print(f"      note: {clean(', '.join(s['reopened_by']))} also affect(s) lower versions; target raised to the first version no known advisory covers" if s["upgrade_to"] else f"      note: {clean(', '.join(s['reopened_by']))} affect every candidate; no safe version known")
     if plan["uncovered"]:
-        print(f"\n{plan['uncovered']} exposures are NOT covered by any step (no safe version known for the vulnerable package, and no parent upgrade removes it).")
+        print(f"\n{plan['uncovered']} exposures are NOT covered by any step (the plan found no safe version and no parent upgrade that covers them; it does not check what a parent's new release pulls in).")
     if plan["no_fix_items"]:
         print(f"\n{plan['no_fix_items']} exposures have no released fix in this snapshot; upgrading that package cannot resolve them (a parent that drops it might).")
     if plan["steps"] and plan["steps"][0]["role"] != "vulnerable package":
@@ -184,7 +184,7 @@ def cmd_diff(a, store):
         print(f"  showing 20 of {len(gone)} resolved exposures")
     for r in sorted(new, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
         print(c("  + ", "31") + f"{clean(r['severity']):<8} {clean(r['advisory'])}  via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
-    for r in sorted(gone, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]:
+    for r in ([] if axis else sorted(gone, key=lambda r: -advisories.sev_rank(r["severity"]))[:20]):  # with open targets a "resolved" row is not confirmed
         print(c("  - ", "32") + f"{clean(r['severity']):<8} {clean(r['advisory'])}  was via {' > '.join(short(x) for x in min(r['chains'], key=len))}")
     print("  coverage: advisories come from the loaded feed (data/osv-snapshot.json or the last sync); a version it was never queried for can hide an advisory.")
     for lk, path in ((old, a.old), (new_lock, a.new)):

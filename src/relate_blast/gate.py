@@ -135,6 +135,8 @@ def lockfile_verdict(store: Store, project: str, candidate: str, python: str | N
         out.update(verdict="inconclusive", reason=f"Inconclusive: {len(new.skipped) + len(old.skipped)} requirement line(s) in the current or the candidate file have no exact pin and were not checked. {scope}")
     else:
         out.update(verdict="pass", reason=f"Pass: the change adds no new finding and removes {len(resolved)}. {scope}")
+    if out["verdict"] == "inconclusive":
+        out.pop("resolved")  # an incomplete comparison cannot confirm a removal
     return out
 
 

@@ -146,11 +146,17 @@ def _split_colliding(locks: list[Lock]) -> None:
         kids: dict[str, set] = {}
         for a, b in lk.edges:
             kids.setdefault(a, set()).add(b)
-        ren = {i: f"{i}#L{n}" for i in lk.packages if (lk.project, i) in first and first[(lk.project, i)] != frozenset(kids.get(i, ()))}
+        ren: dict[str, str] = {}
+        r = lambda i: ren.get(i, i)
+        while True:  # a parent whose child was split is itself a different node: repeat until nothing new splits
+            more = {i: f"{i}#L{n}" for i in lk.packages if i not in ren and (lk.project, i) in first
+                    and first[(lk.project, i)] != frozenset(r(k) for k in kids.get(i, ()))}
+            if not more:
+                break
+            ren.update(more)
         for i in lk.packages:
-            first.setdefault((lk.project, i), frozenset(kids.get(i, ())))
+            first.setdefault((lk.project, i), frozenset(r(k) for k in kids.get(i, ())))
         if ren:
-            r = lambda i: ren.get(i, i)
             lk.packages = {r(i): v for i, v in lk.packages.items()}
             lk.edges = {(r(a), r(b)) for a, b in lk.edges}
             lk.direct = {r(i): d for i, d in lk.direct.items()}
