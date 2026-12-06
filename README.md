@@ -122,6 +122,7 @@ blast shared                      # 12 vulnerable versions are shared by two or 
 blast why decode-uri-component    # the chain, five dependencies deep, that a scanner shows as one line
 blast query "MATCH path = (v:Package {id: 'npm:lodash@4.17.15'})<-[:DEPENDS_ON*0..64]-(d:Package)<-[:DIRECT]-(pr:Project) WHERE all(r IN relationships(path) WHERE type(r) <> 'DEPENDS_ON' OR r.project = pr.name) RETURN DISTINCT pr.name AS project ORDER BY project"   # the three projects that reach one lodash node
 blast exposure --min-severity HIGH --limit 12
+blast exposure --prod-only        # leave out what only dev tools pull in
 blast why lodash                  # why is it in my projects?
 blast check qs                    # before you change a dependency
 ```
@@ -154,6 +155,7 @@ $ blast fix --limit 4
  1. pillow@9.5.0 -> 13.0.0  [vulnerable package]  potentially covers 55 [55 own, 0 downstream (unverified)] (CRITICAL) in ml-api  | cumulative 55/208
  2. webpack-dev-server@3.11.0 -> 5.2.6  [vulnerable package]  potentially covers 46 [6 own, 40 downstream (unverified)] (CRITICAL) in legacy-build  | cumulative 101/208
  3. express@4.17.1 -> 4.20.0  [vulnerable package]  potentially covers 26 [4 own, 22 downstream (unverified)] (HIGH) in admin-portal, webshop  | cumulative 127/208
+      seen clean in legacy-build: express@4.22.3 and the 67 packages under it there have no loaded advisory (evidence, not proof: admin-portal, webshop may resolve them differently)
  4. lodash@4.17.15 -> 4.18.0  [vulnerable package]  potentially covers 15 [15 own, 0 downstream (unverified)] (HIGH) in admin-portal, legacy-build, webshop  | cumulative 142/208
 
 3 exposures have no released fix in this snapshot; upgrading that package cannot resolve them (a parent that drops it might).
@@ -165,7 +167,9 @@ $ blast diff examples/webshop/package-lock.json examples/candidates/webshop-next
   introduced: 36   resolved: 23   unchanged: 5         # per advisory, package and version; a version swap counts on both sides
 ```
 
-In `blast fix`, "own" means the exposure is on that package and a released fix exists. "Downstream" means it sits further down the chain and is cleared only if the new release drops the vulnerable dependency, which Blast does not verify.
+In `blast fix`, "own" means the exposure is on that package and a released fix exists. "Downstream" means it sits further down the chain and is cleared only if the new release drops the vulnerable dependency, which Blast does not verify. When another project in the store already runs the target version or a newer one, and nothing under it there has a loaded advisory, the plan says so under the step. Above, `legacy-build` already runs a newer express with a clean tree. That is a hint that the upgrade can come out clean, not a proof.
+
+`--prod-only` on `blast exposure` and `blast fix` keeps only findings that a production dependency pulls in. A finding stays if any one path to it starts at a production dependency. In the demo, most of `legacy-build`'s findings come only through dev tools such as `webpack-dev-server`, so they drop out. Without the flag, `blast exposure` tags those rows "(dev only)".
 
 The demo has two repositories, `webshop` and `admin-portal`, that both pin `express@4.17.1` and `lodash@4.17.15`. A per-repository scanner reports each twice. Blast shows each as one node with several projects behind it. Steps 3 and 4 above are therefore two candidate upgrades, express (26) and lodash (15), that could together clear 41 exposures across three repositories. That holds only if the new express release drops the vulnerable dependencies. In the graph this is the `blast shared` query, and nothing more is needed.
 
@@ -177,8 +181,8 @@ The advisory data is an OSV snapshot taken on 2026-11-29, and the counts above a
 |---|---|
 | `blast scan PATH...` | Loads lockfiles into the graph. It replaces a project and removes packages nothing reaches. It refuses a `--name` that would drop part of a multi-directory project or claim a lockfile another project owns, and it skips a directory that belongs to a multi-directory project. `--python` and `--platform` set the target for `requirements.txt` markers. A rescan of one lockfile re-reads the project's other lockfiles, and is refused if one has gone. |
 | `blast advisories load/sync` | Loads the bundled snapshot, or refreshes from osv.dev. |
-| `blast exposure` | Lists which advisories reach which project in the loaded graph, and through which chain. |
-| `blast fix` | Prints the greedy upgrade plan. It reports `own`, `downstream` and `no fix available` separately. |
+| `blast exposure` | Lists which advisories reach which project in the loaded graph, and through which chain. `--prod-only` leaves out what only dev dependencies pull in. |
+| `blast fix` | Prints the greedy upgrade plan. It reports `own`, `downstream` and `no fix available` separately, and names a project that already runs a clean newer version. `--prod-only` plans for production paths only. |
 | `blast drill [ECO:]PKG[@VER]` | The incident drill. Treats a package as compromised, with no advisory needed, and lists every project that reaches it, with the shortest chain and the number of hops. |
 | `blast spof` | Ranks packages by a score. Each project adds 1 / (1 + hops to its nearest copy), so a package that projects use directly or close by can rank above one that more projects reach deep down. It counts concentration only, not maintainers. |
 | `blast shared` | Lists vulnerable package versions that several projects reach. |
@@ -199,7 +203,7 @@ For Codex, Gemini CLI or any other MCP client, use the command `/ABS/PATH/.venv/
 
 Use `--read-only` on the committed store. It leaves out `scan_lockfile`, the one tool that changes the store, so an agent cannot alter the demo. With it there are 9 tools, and without it 10:
 
-- `list_projects`, `exposure_report`, `fix_plan`, `shared_exposure`, `check_blast_radius` and `why_package`
+- `list_projects`, `exposure_report`, `fix_plan`, `shared_exposure`, `check_blast_radius` and `why_package` (`exposure_report` and `fix_plan` take `prod_only`)
 - `incident_drill`: which projects a compromised package would reach
 - `check_lockfile_change`: a pass, fail or inconclusive verdict with a plain reason, for a candidate lockfile or a single `name@version` bump. It reads only, because it compares in an in-memory graph.
 - `run_cypher`, which is read-only because Relate opens the store read-only
@@ -251,7 +255,8 @@ The tests cover the parsers on real lockfiles, version ranges, path and diamond 
 
 - **Matching.** Blast matches advisories by package version. It does not check whether your code reaches the vulnerable function, so "exposed" means a vulnerable version is in the dependency graph. It sees only the advisories that are loaded. A version that was never queried against OSV can hide an advisory.
 - **Depth.** Chains deeper than 64 edges are not followed, so "reaches" means reachable within that depth.
-- **Fix plan.** The plan is a heuristic, not a minimal set. "Downstream" counts depend on a new release dropping the vulnerable dependency, which Blast does not verify. A newer advisory can reopen a recommended version later.
+- **Fix plan.** The plan is a heuristic, not a minimal set. "Downstream" counts depend on a new release dropping the vulnerable dependency, which Blast does not verify. A newer advisory can reopen a recommended version later. A "seen clean in" note means one project resolved that version without a loaded advisory; another project may resolve different versions under it.
+- **Dev and production.** Only npm `devDependencies` and uv dev groups count as dev. Poetry groups, `requirements.txt` and Cargo dependencies always count as production, so `--prod-only` can keep more than it needs to, but it does not hide production findings.
 - **Diff.** `blast diff` compares two lockfiles, not a single upgrade. It checks each OS and Python minor version on its own. It is also inconclusive when the platform of a package may have changed in a way it cannot see (an npm `os` or `cpu` field, a Poetry marker, a uv `requires-python` change, a pin for an older Python only), when a dependency already in both files moves to another install group or asks for other extras (from dev to production, say), when a dependency chain is 64 steps deep or more, or when either file has lines without an exact pin. A missing input file exits 2, not 1. If a `requirements.txt` marker that depends on the CPU or the Python patch version changes, the diff is inconclusive, because it cannot tell those targets apart. Pass the full version, like `--python 3.12.4`, to settle the patch version. The MCP gate also needs a trusted baseline: it compares against the lockfile as it was scanned, and says "inconclusive" if that file has changed since. The sample candidate changes several packages at once, so it is not the plan's single bump.
 - **Chains.** `blast why` returns one shortest chain per project and package, not every chain.
 - **Lockfile formats.** In `requirements.txt`, a pin whose marker is false is treated as not installed. Markers are evaluated for the target you give with `--python` (3.12 or 3.12.4) and `--platform` (linux, darwin or win32). Anything you leave out counts as possible, so the gate fails closed: a pin that could apply on some target is kept. `uv.lock` environment markers are ignored, so Blast combines every locked branch and a package installed on one platform only still counts. Poetry edges link to every locked version of a dependency name, because constraints are not evaluated. Cargo identity ignores the registry or git source. npm workspaces are ignored, though peer dependencies are followed. uv workspace members are read as roots of the project, so their dependencies show as direct. Extras on a `requirements.txt` line (`foo[security]==1`) are not read, so give Blast the full resolved set, such as pip-compile output. A Poetry lockfile needs its own `pyproject.toml` beside it, in every directory you compare; without one, Blast guesses the roots. `package-lock.json` version 1 is unsupported. A scan that cannot read everything (an npm workspace, local Cargo crates that depend on each other) is saved with a note, and later reports, the viewer and the agent tools repeat it.

@@ -183,7 +183,10 @@ def parse_uv(path: str, project: str) -> Lock:
                     _root_marker(lock, d)
                     _root_group(lock, d["name"], f"{kind}:{gname}" + _extras(d))
                     for t in targets(d):
-                        lock.direct.setdefault(t, True)
+                        if kind == "dev-dependencies":
+                            lock.direct.setdefault(t, True)
+                        else:  # an extra installs in production
+                            lock.direct[t] = False
     if not roots:
         _roots_heuristic(lock)
     return lock

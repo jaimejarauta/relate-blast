@@ -2005,3 +2005,65 @@ def test_bump_verdict_reads_records_and_coverage_in_one_snapshot(tmp_path, monke
         monkeypatch.setattr(advisories, name, lambda s, _o=orig, _n=name: (seen.append((_n, inside[0] > 0)), _o(s))[1])
     assert gate.bump_verdict(Store(db), "a", "foo@20")["verdict"] == "pass"
     assert seen and all(ok for _, ok in seen)
+
+
+def test_prod_only_keeps_a_finding_with_any_production_path_and_drops_dev_only_ones():
+    from relate_blast.parsers import Lock, pid
+    s = Store(":memory:")
+    lk = Lock("app", "npm", "x/package-lock.json")
+    for n in ("tool", "lib", "c", "d"):
+        lk.packages[pid("npm", n, "1.0.0")] = (n, "1.0.0")
+    P = lambda n: pid("npm", n, "1.0.0")
+    lk.edges |= {(P("tool"), P("c")), (P("lib"), P("c")), (P("tool"), P("d"))}
+    lk.direct = {P("tool"): True, P("lib"): False}  # c: dev and production paths; d: dev only
+    ingest.ingest(s, [lk])
+    advisories.load_records(s, [{"id": f"GHSA-{n}", "aliases": [], "ecosystem": "npm", "package": n, "severity": "HIGH", "summary": n,
+                                 "ranges": [{"introduced": "0", "fixed": "2.0.0"}], "versions": []} for n in ("c", "d")])
+    every = {r["advisory"]: r for r in analysis.summarize(analysis.exposure(s))}
+    assert not every["GHSA-c"]["dev"] and every["GHSA-d"]["dev"]
+    prod = analysis.summarize(analysis.exposure(s, prod_only=True))
+    assert [(r["advisory"], r["paths"], r["chains"]) for r in prod] == [("GHSA-c", 1, [[P("lib"), P("c")]])]
+    plan = analysis.fix_plan(s, prod_only=True)
+    assert plan["exposed_items"] == 1 and [st["package"] for st in plan["steps"]] == [P("c")]
+
+
+def test_prod_only_on_the_demo_store(demo_store):
+    every = analysis.summarize(analysis.exposure(demo_store))
+    prod = analysis.summarize(analysis.exposure(demo_store, prod_only=True))
+    assert len(prod) == sum(1 for r in every if not r["dev"]) < len(every)
+    assert {r["project"] for r in prod if r["package"] == "npm:lodash@4.17.15"} == {"admin-portal", "legacy-build", "webshop"}
+    assert not any(st["package"].startswith("npm:webpack-dev-server@") for st in analysis.fix_plan(demo_store, prod_only=True)["steps"])
+
+
+def test_uv_extra_is_production_and_dev_group_is_dev(tmp_path):
+    lock = parse_lockfile(_uv_lock(tmp_path, "u", '[package.optional-dependencies]\nimg = [{ name = "pillow" }]\n[package.dev-dependencies]\ndev = [{ name = "six" }]\n', _SIX + _PIL))
+    assert lock.direct == {"PyPI:pillow@9.5.0": False, "PyPI:six@1.0": True}
+
+
+def _witness_store(child_bad=False, asked_all=True):
+    from relate_blast.parsers import Lock, pid
+    s = Store(":memory:")
+    app, sib = Lock("app", "npm", "a/package-lock.json"), Lock("sib", "npm", "b/package-lock.json")
+    app.packages[pid("npm", "c", "1.1.0")] = ("c", "1.1.0")
+    app.direct = {pid("npm", "c", "1.1.0"): False}
+    for n, v in (("c", "1.3.0"), ("e", "1.0.0")):
+        sib.packages[pid("npm", n, v)] = (n, v)
+    sib.edges.add((pid("npm", "c", "1.3.0"), pid("npm", "e", "1.0.0")))
+    sib.direct = {pid("npm", "c", "1.3.0"): False}
+    ingest.ingest(s, [app, sib])
+    recs = [{"id": "GHSA-c", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "c",
+             "ranges": [{"introduced": "0", "fixed": "1.2.0"}], "versions": []}]
+    if child_bad:
+        recs.append({**recs[0], "id": "GHSA-e", "package": "e", "ranges": [{"introduced": "0", "fixed": "2.0.0"}]})
+    asked = ["npm:c@1.1.0", "npm:c@1.3.0"] + (["npm:e@1.0.0"] if asked_all else [])
+    advisories.load_records(s, recs, asked)
+    return s
+
+
+def test_fix_step_names_a_sibling_that_already_resolves_a_clean_newer_version():
+    step = analysis.fix_plan(_witness_store(), project="app")["steps"][0]
+    assert step["package"] == "npm:c@1.1.0" and step["upgrade_to"] == "1.2.0"
+    assert step["witness"] == {"project": "sib", "package": "npm:c@1.3.0", "dependencies": 1}
+    # no witness when a package under the newer version is affected, or was never checked against the feed
+    assert analysis.fix_plan(_witness_store(child_bad=True), project="app")["steps"][0]["witness"] is None
+    assert analysis.fix_plan(_witness_store(asked_all=False), project="app")["steps"][0]["witness"] is None

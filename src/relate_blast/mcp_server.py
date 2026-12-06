@@ -58,23 +58,25 @@ def make_server(db_path: str = DEFAULT_DB, read_only: bool = False) -> FastMCP:
         return _note({"projects": rows, "graph": store.counts()})
 
     @mcp.tool()
-    def exposure_report(project: str | None = None, min_severity: str | None = None) -> dict:
+    def exposure_report(project: str | None = None, min_severity: str | None = None, prod_only: bool = False) -> dict:
         """Known vulnerabilities reachable from a project (or all), each with its dependency chain.
 
         min_severity: LOW | MODERATE | HIGH | CRITICAL. Parallel paths are collapsed (paths = count).
+        dev = true when every path starts at a dev dependency; prod_only = true leaves those out.
         """
-        rows = analysis.summarize(analysis.exposure(store, project, min_severity))
+        rows = analysis.summarize(analysis.exposure(store, project, min_severity, prod_only))
         slim = [
-            {k: r[k] for k in ("project", "severity", "advisory", "package", "fixed", "paths", "summary")}
+            {k: r[k] for k in ("project", "severity", "advisory", "package", "fixed", "paths", "dev", "summary")}
             | {"shortest_chain": min(r["chains"], key=len)}
             for r in rows
         ]
         return _note(_cap(slim), feed=True)
 
     @mcp.tool()
-    def fix_plan(project: str | None = None, min_severity: str | None = None) -> dict:
-        """Greedy (heuristic) plan: upgrades ranked by potential exposure covered in this snapshot. `no_fix` counts exposures with no released fix."""
-        return _note(analysis.fix_plan(store, project, min_severity), feed=True)
+    def fix_plan(project: str | None = None, min_severity: str | None = None, prod_only: bool = False) -> dict:
+        """Greedy (heuristic) plan: upgrades ranked by potential exposure covered in this snapshot. `no_fix` counts exposures with no released fix.
+        prod_only = true plans for paths from production dependencies only."""
+        return _note(analysis.fix_plan(store, project, min_severity, prod_only), feed=True)
 
     @mcp.tool()
     def shared_exposure() -> dict:

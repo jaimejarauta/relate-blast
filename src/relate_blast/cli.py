@@ -65,7 +65,7 @@ def cmd_exposure(a, store):
     if not advisories.has_feed(store):  # without advisory data "no exposure" would read as a clean result
         print("blast: no advisory feed loaded: run `blast advisories load` or `blast advisories sync`; there is nothing to report yet", file=sys.stderr)
         sys.exit(2)
-    rows = analysis.summarize(analysis.exposure(store, a.project, a.min_severity))
+    rows = analysis.summarize(analysis.exposure(store, a.project, a.min_severity, a.prod_only))
     if a.json:
         print(json.dumps(rows, indent=1))
         return
@@ -79,7 +79,7 @@ def cmd_exposure(a, store):
         fix = f"fixed in {r['fixed']} (check later versions)" if r["fixed"] else "no fix released"
         via = " > ".join(short(x) for x in min(r["chains"], key=len))
         extra = f" (+{r['paths'] - 1} more path{'s' if r['paths'] > 2 else ''})" if r["paths"] > 1 else ""
-        print(f"{sev(r['severity'])} {clean(r['project']):<10} {clean(r['advisory']):<22} {via}{extra}  [{fix}]")
+        print(f"{sev(r['severity'])} {clean(r['project']):<10} {clean(r['advisory']):<22} {via}{extra}  [{fix}]" + ("  (dev only)" if r["dev"] else ""))
     if len(rows) > a.limit:
         print(f"... {len(rows) - a.limit} more (use --limit N, --min-severity HIGH or --project NAME)")
     by = {}
@@ -92,7 +92,7 @@ def cmd_fix(a, store):
     if not advisories.has_feed(store):  # without advisory data "0 exposures" would read as a clean result
         print("blast: no advisory feed loaded: run `blast advisories load` or `blast advisories sync`; there is nothing to plan yet", file=sys.stderr)
         sys.exit(2)
-    plan = analysis.fix_plan(store, a.project, a.min_severity)
+    plan = analysis.fix_plan(store, a.project, a.min_severity, a.prod_only)
     if a.json:
         print(json.dumps(plan, indent=1))
         return
@@ -110,6 +110,9 @@ def cmd_fix(a, store):
         if s["no_fix"]:
             parts.append(f"{s['no_fix']} no fix available")
         print(f"{i:>2}. {short(s['package'])}{to}  [{s['role']}]  potentially covers {s['own'] + s['downstream']} [{', '.join(parts)}] ({s['worst']}) in {clean(', '.join(s['projects']))}  | cumulative {done}/{plan['exposed_items']}")
+        if s["witness"]:
+            w = s["witness"]
+            print(f"      seen clean in {clean(w['project'])}: {short(w['package'])} and the {w['dependencies']} packages under it there have no loaded advisory (evidence, not proof: {clean(', '.join(s['projects']))} may resolve them differently)")
         if s["reopened_by"]:
             print(f"      note: {clean(', '.join(s['reopened_by']))} also affect(s) lower versions; target raised to the first version no known advisory covers" if s["upgrade_to"] else f"      note: {clean(', '.join(s['reopened_by']))} affect every candidate; no safe version known")
     if plan["uncovered"]:
@@ -289,6 +292,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--min-severity", choices=["LOW", "MODERATE", "HIGH", "CRITICAL"])
         sp.add_argument("--limit", type=int, default=40)
         sp.add_argument("--json", action="store_true")
+        sp.add_argument("--prod-only", action="store_true", help="leave out exposure reached only through dev dependencies (npm devDependencies, uv dev groups; other lockfiles count everything as production)")
     sp = add("shared", cmd_shared, "vulnerable packages shared by several projects (the same package version is in several projects)")
     sp.add_argument("--limit", type=int, default=40)
     sp.add_argument("--json", action="store_true")

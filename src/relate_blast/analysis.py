@@ -6,7 +6,7 @@ from collections import defaultdict
 
 from packaging.version import InvalidVersion, Version
 
-from .advisories import _canon, export_records, sev_rank
+from .advisories import _canon, export_records, queried, queried_id, sev_rank
 from .store import Store
 from .versions import cmp, in_ranges, vkey
 
@@ -89,12 +89,13 @@ def split_spec(spec: str) -> tuple[str, str]:
     return (spec, "") if i <= 0 else (spec[:i], spec[i + 1 :])
 
 
-def exposure(store: Store, project: str | None = None, min_severity: str | None = None) -> list[dict]:
+def exposure(store: Store, project: str | None = None, min_severity: str | None = None, prod_only: bool = False) -> list[dict]:
+    """One row per advisory on each path. ``prod_only`` keeps only paths that start at a production (non-dev) root."""
     rows = store.run(EXPOSURE_CYPHER, {"project": project})
     out = []
     floor = sev_rank(min_severity) if min_severity else 0
     for r in rows:
-        if sev_rank(r["severity"]) < floor:
+        if sev_rank(r["severity"]) < floor or (prod_only and r["dev"]):
             continue
         chain = r["chain"]  # [project, direct, ..., vulnerable package, advisory]
         out.append(
@@ -123,6 +124,7 @@ def summarize(rows: list[dict]) -> list[dict]:
         if k not in g:
             g[k] = {**r, "paths": 0, "chains": []}
         g[k]["paths"] += 1
+        g[k]["dev"] = g[k]["dev"] and r["dev"]  # dev-only when every path starts at a dev dependency
         g[k]["chains"].append(r["chain"])
         g[k]["depth"] = min(g[k]["depth"], r["depth"])
     return sorted(g.values(), key=lambda e: (-sev_rank(e["severity"]), e["project"], e["package"], e["advisory"]))
@@ -193,7 +195,7 @@ def advisory_index(store: Store) -> dict:
     return idx
 
 
-def fix_plan(store: Store, project: str | None = None, min_severity: str | None = None) -> dict:
+def fix_plan(store: Store, project: str | None = None, min_severity: str | None = None, prod_only: bool = False) -> dict:
     """Greedy (heuristic, not optimal) set cover over exposed (project, advisory, package) items.
 
     A package covers an item only if it sits on *every* path to the vulnerable package,
@@ -204,10 +206,11 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
         all_rows = exposure(store, project)
         index = advisory_index(store)
         same = same_ids(store)
+        graph = _witness_graph(store)
     all_rows = [{**r, "package": same.get(r["package"], r["package"]), "direct": same.get(r["direct"], r["direct"]),
                  "chain": [same.get(c, c) for c in r["chain"]]} for r in all_rows]  # equivalent PyPI pins share one step
     floor = sev_rank(min_severity) if min_severity else 0
-    rows = [r for r in all_rows if sev_rank(r["severity"]) >= floor]
+    rows = [r for r in all_rows if sev_rank(r["severity"]) >= floor and not (prod_only and r["dev"])]
     chains: dict[tuple, list[list[str]]] = defaultdict(list)
     meta: dict[tuple, dict] = {}
     for r in rows:
@@ -261,6 +264,8 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
                 "worst": max((meta[k]["severity"] for k in got), key=sev_rank),
             }
         )
+    for s in steps:
+        s["witness"] = _witness(graph, s["package"], s["upgrade_to"]) if s["role"] == "vulnerable package" and s["upgrade_to"] else None
     no_fix_items = sum(1 for k in chains if not meta[k]["fixed"])
     return {
         "exposed_items": len(chains),
@@ -270,6 +275,39 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
         "uncovered": len(remaining),
         "no_fix_items": no_fix_items,  # exposures with no released fix at all in this snapshot
     }
+
+
+def _witness_graph(store: Store) -> tuple:
+    kids: dict[tuple, list[str]] = defaultdict(list)
+    holders: dict[str, set[str]] = defaultdict(set)  # package id -> projects whose graph holds it
+    for e in store.run(EDGES_CYPHER):
+        kids[(e["project"], e["a"])].append(e["b"])
+        holders[e["b"]].add(e["project"])
+    for d in store.run("MATCH (pr:Project)-[:DIRECT]->(d:Package) RETURN pr.name AS project, d.id AS id"):
+        holders[d["id"]].add(d["project"])
+    nodes = {r["id"]: r for r in store.run("MATCH (p:Package) RETURN p.id AS id, p.ecosystem AS eco, p.name AS name, p.version AS version")}
+    bad = {r["id"] for r in store.run("MATCH (:Advisory)-[:AFFECTS]->(p:Package) RETURN DISTINCT p.id AS id")}
+    return kids, holders, nodes, bad, queried(store)
+
+
+def _witness(graph: tuple, pkg: str, target: str) -> dict | None:
+    """Evidence, not proof: a project in this store already resolves ``pkg`` at ``target`` or newer, and that version and
+    every package under it there were checked against the feed and carry no loaded advisory. Another project may resolve
+    the children differently."""
+    kids, holders, nodes, bad, asked = graph
+    eco, name = nodes[pkg]["eco"], nodes[pkg]["name"]
+    cands = [i for i, n in nodes.items() if n["eco"] == eco and same_name(eco, n["name"], name) and cmp(n["version"], target, eco) >= 0]
+    for i in sorted(cands, key=lambda i: (vkey(nodes[i]["version"], eco), i)):
+        for project in sorted(holders[i]):
+            seen, todo = {i}, [i]
+            while todo:
+                for k in kids.get((project, todo.pop()), ()):
+                    if k not in seen:
+                        seen.add(k)
+                        todo.append(k)
+            if not seen & bad and all(queried_id(eco, nodes[x]["name"], nodes[x]["version"]) in asked for x in seen):
+                return {"project": project, "package": i, "dependencies": len(seen) - 1}
+    return None
 
 
 def _sev_of(meta: dict, items: set, adv: str) -> str:
