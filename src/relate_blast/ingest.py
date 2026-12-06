@@ -122,8 +122,8 @@ def _keep_other_lockfiles(db, locks: list[Lock]) -> None:
         if lk.target == (None, None) and kept.get(lk.project, (None, None)) != (None, None):
             locks[i] = parse_lockfile(lk.lockfile, lk.project, *kept[lk.project])
     have = {_key(lk.lockfile) for lk in locks}
-    target = next((lk.target for lk in locks if lk.target != (None, None)), (None, None))  # siblings are read for the same target
     for name in names:
+        target = next((lk.target for lk in locks if lk.project == name and lk.target != (None, None)), (None, None))  # siblings are read for their own project's target
         for r in db.execute("MATCH (p:Project {name: $n}) RETURN p.lockfiles AS l", {"n": name}):
             for stored in r["l"] or []:
                 if _norm(stored) in have:

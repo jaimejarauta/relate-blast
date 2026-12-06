@@ -1736,3 +1736,38 @@ def test_new_finding_with_an_unreadable_baseline_is_inconclusive_not_fail(tmp_pa
     ingest.scan_paths(s, [str(tmp_path / "old")], project="app")
     v = gate.lockfile_verdict(s, "app", paths[1])
     assert v["verdict"] == "inconclusive" and "resolved" not in v
+
+
+def _viewer_data(html):
+    import re
+    return json.loads(re.search(r"const D=(\{.*?\}),NS=", html, re.S).group(1).replace("\\u003c", "<"))
+
+
+def test_one_project_viewer_counts_that_project_and_an_empty_one_has_a_guard(demo_store):
+    from relate_blast import viz
+    assert _viewer_data(viz.build(demo_store, project="webshop"))["nproj"] == 1
+    assert _viewer_data(viz.build(demo_store))["nproj"] == 5
+    empty = viz.build(demo_store, project="cli-tool", min_severity="CRITICAL")
+    assert _viewer_data(empty)["nodes"] == [] and "No chains to draw" in empty
+
+
+def test_read_commands_do_not_create_a_store_on_a_wrong_path(tmp_path):
+    from relate_blast import cli
+    db = str(tmp_path / "typo" / "blast.rl")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "drill", "npm:braces"])
+    assert e.value.code == 2 and not os.path.exists(os.path.dirname(db))
+
+
+def test_rescan_reads_siblings_for_their_own_projects_target(tmp_path):
+    s = Store(":memory:")
+    npm = json.dumps({"lockfileVersion": 3, "packages": {"": {"name": "r"}}})
+    paths, reqs = {}, {}
+    for k in ("X", "Y"):
+        reqs[k] = _reqs(tmp_path, k, 'pillow==9.5.0 ; sys_platform == "win32"\n', {"package-lock.json": npm})
+        paths[k] = os.path.join(os.path.dirname(reqs[k]), "package-lock.json")
+    ingest.ingest(s, [parse_lockfile(reqs["X"], "X", None, "linux"), parse_lockfile(paths["X"], "X", None, "linux"),
+                      parse_lockfile(reqs["Y"], "Y"), parse_lockfile(paths["Y"], "Y")])
+    ingest.ingest(s, [parse_lockfile(paths["X"], "X", None, "linux"), parse_lockfile(paths["Y"], "Y")])  # rescan both in one call
+    n = lambda p: s.run("MATCH (:Project {name: $p})-[:DIRECT]->(k:Package {name: 'pillow'}) RETURN count(k) AS n", {"p": p})[0]["n"]
+    assert n("X") == 0 and n("Y") == 1  # Y has no target, so its sibling must not inherit X's linux

@@ -284,7 +284,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("shared", cmd_shared, "vulnerable packages shared by several projects (the same package version is in several projects)")
     sp.add_argument("--limit", type=int, default=40)
     sp.add_argument("--json", action="store_true")
-    add("cypher", cmd_cypher, "print every Cypher query Blast runs in Relate")
+    add("cypher", cmd_cypher, "print the six main Cypher queries Blast runs in Relate")
     sp = add("why", cmd_why, "why is this package in my project?")
     sp.add_argument("package", help="name or name@version")
     sp.add_argument("--project")
@@ -321,6 +321,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     a = build_parser().parse_args(argv)
+    reads = a.cmd in ("shared", "why", "check", "drill", "spof", "viz", "query", "stats") or (a.cmd == "diff" and not a.sync)
+    if reads and a.db != ":memory:" and not os.path.exists(a.db):  # a typo in --db must not create an empty store that then looks clean
+        print(f"blast: store {a.db} does not exist; scan a project first or point --db at the bundled data/blast.rl", file=sys.stderr)
+        sys.exit(2)
     store = None if a.cmd in ("mcp", "cypher") else Store(a.db)
     try:
         a.fn(a, store)

@@ -298,6 +298,7 @@ D.focus.forEach((f,i)=>{const b=document.createElement('button');b.className='ch
 /* ---------- all chains (columns) ---------- */
 document.getElementById('cols-note').textContent=D.shown_paths<D.total_paths?`This page draws ${D.shown_paths} of ${D.total_paths} chains (the most severe first), to stay readable. The command line lists all of them.`:'';
 (function(){const svg=document.getElementById('g2'),cols={};D.nodes.forEach(n=>{(cols[n.col]=cols[n.col]||[]).push(n)});
+ if(!D.nodes.length){svg.parentNode.insertAdjacentHTML('beforeend','<p class="note">No chains to draw.</p>');svg.remove();return}
  const nc=Math.max(...Object.keys(cols).map(Number))+1,CW=230,RH=26,PAD=20,TOP=44,rows=Math.max(...Object.values(cols).map(c=>c.length));
  const W=PAD*2+CW*nc,Hh=TOP+PAD+RH*rows;svg.setAttribute('viewBox',`0 0 ${W} ${Hh}`);svg.style.cssText=`width:${W}px;max-width:none;height:${Hh}px`; /* natural size: the wrapper scrolls sideways */
  const pos={};
@@ -419,7 +420,7 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
     plan = full_plan["steps"][:8]
     index = analysis.advisory_index(store)
     drills = drill_data(store)
-    data_nproj = drills[0]["of"] if drills else len({r["project"] for r in rows})
+    data_nproj = 1 if project else drills[0]["of"] if drills else len({r["project"] for r in rows})  # a one-project view counts that project only
     data = {
         **{k: cols[k] for k in ("nodes", "edges", "paths", "total_paths")},
         "shown_paths": len(cols["paths"]),
