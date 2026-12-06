@@ -64,6 +64,15 @@ def open_axis_change(old: Lock, new: Lock) -> str | None:
             "and the diff cannot tell those targets apart. Check the change by hand for those targets.")
 
 
+def baseline_gap(old: Lock) -> str | None:
+    """Why the old file was not fully read, so a finding that looks new may already be there. Marker changes do not count: a new pin is a real finding."""
+    if old.unsupported:
+        return f"{old.unsupported}, so the diff cannot see every dependency."
+    if _depth(old) >= analysis.MAX_DEPTH:
+        return f"a dependency chain is {analysis.MAX_DEPTH} steps deep or more, and the graph does not follow chains that long."
+    return None
+
+
 def uncovered(store: Store, lock: Lock) -> list[str]:
     """Candidate package versions OSV was never queried for (not merely absent from the graph)."""
     asked = advisories.queried(store)
@@ -120,13 +129,16 @@ def lockfile_verdict(store: Store, project: str, candidate: str, python: str | N
            "new_findings": [{"advisory": r["advisory"], "severity": r["severity"], "package": r["package"].split(":", 1)[-1]}
                             for r in sorted(introduced, key=lambda r: -advisories.sev_rank(r["severity"]))[:10]]}
     scope = f"Checked against the {len({r['id'] for r in recs})} advisories loaded in this graph only."
+    axis = open_axis_change(old, new)
     if introduced and old.skipped:  # the old file has lines Blast could not read, so "new" may be old
         out.update(verdict="inconclusive", reason=f"Inconclusive: {len(introduced)} finding(s) look new, but {len(old.skipped)} requirement line(s) in the current file have no exact pin and were not read, so they may not be new. {scope}")
+    elif introduced and (gap := baseline_gap(old)):  # the old side was not fully read, so "new" may be old
+        out.update(verdict="inconclusive", reason=f"Inconclusive: {len(introduced)} finding(s) look new, but {gap} {scope}")
     elif introduced:
         top = out["new_findings"][0]
         out.update(verdict="fail", reason=f"Fail: the change adds {len(introduced)} new finding(s), the worst {_worst(introduced)}, "
                    f"for example {top['advisory']} on {top['package']}. It removes {len(resolved)}. {scope}")
-    elif (axis := open_axis_change(old, new)):
+    elif axis:
         out.update(verdict="inconclusive", reason=f"Inconclusive: {axis} {scope}")
     elif (gap := uncovered(store, new)):
         out.update(verdict="inconclusive", reason=f"Inconclusive: {len(gap)} version(s) in the candidate were never checked against the feed (for example {gap[0].split(':', 1)[-1]}). "

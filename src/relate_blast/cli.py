@@ -194,7 +194,7 @@ def cmd_diff(a, store):
         print(f"  inconclusive: {axis}", file=sys.stderr)
     if gap:
         print(f"  inconclusive: {len(gap)} version(s) in the candidate were never checked against the feed, e.g. {clean(gap[0].split(':', 1)[-1])}. Run again with --sync to query osv.dev for them.", file=sys.stderr)
-    if a.fail_on_new and new and not old.skipped:
+    if a.fail_on_new and new and not old.skipped and not gate.baseline_gap(old):  # an unread baseline cannot confirm a finding is new
         sys.exit(1)
     if a.fail_on_new and (new_lock.skipped or old.skipped or axis or gap):
         sys.exit(2)  # the diff could not see everything: no clean verdict

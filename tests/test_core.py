@@ -1710,3 +1710,29 @@ def test_inconclusive_agent_verdict_has_no_resolved_count(tmp_path):
     (cand / "requirements.txt").write_text("foo==2.0\n")
     out = gate.lockfile_verdict(s, "app", str(cand / "requirements.txt"))
     assert out["verdict"] == "inconclusive" and "resolved" not in out
+
+
+def test_new_finding_with_an_unreadable_baseline_is_inconclusive_not_fail(tmp_path):
+    from relate_blast import cli, gate
+    db = str(tmp_path / "feed.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-test-lodash", "aliases": [], "ecosystem": "npm", "package": "lodash", "severity": "HIGH",
+                                         "summary": "bad", "ranges": [{"introduced": "0", "fixed": "5"}], "versions": []}],
+                            ["npm:lodash@4.17.15"])
+    def lock(root_deps):
+        return {"lockfileVersion": 3, "packages": {
+            "": {"name": "root", "workspaces": ["packages/*"], "dependencies": root_deps},
+            "node_modules/app": {"resolved": "packages/app", "link": True},
+            "packages/app": {"name": "app", "version": "1.0.0"},
+            "node_modules/lodash": {"version": "4.17.15"}}}
+    paths = []
+    for d, deps in (("old", {}), ("new", {"lodash": "4.17.15"})):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "package-lock.json").write_text(json.dumps(lock(deps)))
+        paths.append(str(tmp_path / d / "package-lock.json"))
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", *paths, "--fail-on-new"])
+    assert e.value.code == 2
+    s = Store(db)
+    ingest.scan_paths(s, [str(tmp_path / "old")], project="app")
+    v = gate.lockfile_verdict(s, "app", paths[1])
+    assert v["verdict"] == "inconclusive" and "resolved" not in v
