@@ -59,7 +59,7 @@ def in_ranges(version: str, ranges: list[dict], versions: list[str] | None = Non
     Returns ``""`` if affected and no fix is known, the fixed version of the matching
     interval if affected, or ``None`` if not affected.
     """
-    if versions and version in versions:
+    if versions and (version in versions or (eco == "PyPI" and any(cmp(version, v, eco) == 0 for v in versions))):
         later = [r["fixed"] for r in ranges if r.get("fixed") and cmp(r["fixed"], version, eco) > 0]
         return min(later, key=lambda v: vkey(v, eco)) if later else ""
     for r in ranges:

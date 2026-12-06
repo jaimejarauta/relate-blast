@@ -1375,3 +1375,82 @@ def test_read_only_mcp_does_not_create_a_missing_store(tmp_path):
     with pytest.raises(FileNotFoundError):
         mcp_server.make_server(path, read_only=True)
     assert not os.path.exists(path)
+
+
+def _diff_code(db, old, new):
+    from relate_blast import cli
+    try:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new"])
+    except SystemExit as e:
+        return e.code
+    return 0
+
+
+def _uv(tmp_path, name, root_marker, extra=""):
+    (tmp_path / name).mkdir()
+    (tmp_path / name / "uv.lock").write_text(
+        'version = 1\n[[package]]\nname = "app"\nversion = "0.1"\nsource = {{ virtual = "." }}\n'
+        'dependencies = [{{ name = "pillow", marker = "{}" }}]\n{}'
+        '[[package]]\nname = "pillow"\nversion = "9.5.0"\nsource = {{ registry = "x" }}\n'.format(root_marker, extra))
+    return str(tmp_path / name / "uv.lock")
+
+
+def test_uv_root_dependency_moved_to_another_platform_is_inconclusive(tmp_path):
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    old, new = _uv(tmp_path, "o", "sys_platform == 'linux'"), _uv(tmp_path, "n", "sys_platform == 'darwin'")
+    assert _diff_code(db, old, new) == 2
+    assert _diff_code(db, old, old) == 0
+
+
+def test_poetry_marker_change_in_pyproject_is_inconclusive(tmp_path):
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    lock = '[[package]]\nname = "pillow"\nversion = "9.5.0"\n'
+    paths = []
+    for d, mk in (("o", "linux"), ("n", "darwin")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "poetry.lock").write_text(lock)
+        (tmp_path / d / "pyproject.toml").write_text(f'[project]\nname = "x"\ndependencies = ["pillow ; sys_platform == \'{mk}\'"]\n')
+        paths.append(str(tmp_path / d / "poetry.lock"))
+    assert _diff_code(db, *paths) == 2
+    assert _diff_code(db, paths[0], paths[0]) == 0
+
+
+def test_requirements_pin_moved_to_an_unmodelled_platform_is_inconclusive(tmp_path):
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    old = _reqs(tmp_path, "o", 'pillow==9.5.0 ; sys_platform == "linux"\n')
+    new = _reqs(tmp_path, "n", 'pillow==9.5.0 ; sys_platform == "freebsd"\n')
+    assert _diff_code(db, old, new) == 2
+
+
+def test_equivalent_pypi_spellings_are_one_finding(tmp_path):
+    from relate_blast import gate
+    from relate_blast.versions import in_ranges
+    assert in_ranges("1.0.0", [], ["1.0"], "PyPI") == ""  # an explicit affected list uses PEP 440 equality
+    recs = [{"id": "GHSA-t", "aliases": [], "ecosystem": "PyPI", "package": "foo", "severity": "HIGH", "summary": "x",
+             "ranges": [{"introduced": "0", "fixed": "2"}], "versions": []}]
+    old = _reqs(tmp_path, "o", "foo==1.0\n")
+    new = _reqs(tmp_path, "n", "Foo==1.0.0\n")
+    _, _, introduced, resolved, steady = gate.compare(recs, old, new)
+    assert (len(introduced), len(resolved), steady) == (0, 0, 1)
+
+
+def test_bump_check_ignores_pypi_name_case(tmp_path):
+    from relate_blast import gate
+    s = Store(_asked_feed(tmp_path, ["PyPI:pillow@9.5.0"]))
+    ingest.scan_paths(s, [_reqs(tmp_path, "a", "Pillow==9.5.0\n")], project="app")
+    assert gate.bump_verdict(s, "app", "pillow@9.5.0")["verdict"] == gate.bump_verdict(s, "app", "Pillow@9.5.0")["verdict"] == "fail"
+
+
+def test_incomplete_baseline_cannot_fail_ci(tmp_path):
+    db = _asked_feed(tmp_path, ["PyPI:pillow@9.5.0"])
+    old = _reqs(tmp_path, "o", "pillow>=9,<10\n")  # Blast cannot read this line
+    new = _reqs(tmp_path, "n", "pillow==9.5.0\n")
+    assert _diff_code(db, old, new) == 2
+
+
+def test_fix_plan_advisory_order_is_stable_for_equal_severity(tiny):
+    advisories.load_records(tiny, advisories.export_records(tiny) + [
+        {"id": f"GHSA-test-{i}", "aliases": [], "ecosystem": "npm", "package": "c", "severity": "HIGH", "summary": "c", "ranges": [{"introduced": "0", "fixed": "1.2.0"}], "versions": []}
+        for i in range(2, 6)])
+    ids = analysis.fix_plan(tiny)["steps"][0]["advisories"]
+    assert ids == sorted(ids)

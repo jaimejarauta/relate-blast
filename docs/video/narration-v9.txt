@@ -1,4 +1,4 @@
-When one package is vulnerable, which of your projects does it reach? Here, three of these five pin the same lodash. Blast reads their lockfiles into one Relate graph, where a version several projects share is a single node.
+When one package is vulnerable, which of your projects does it reach? Here, three of these five pin the same lodash. Blast reads their lockfiles into one Relate graph, where a version they share, like this lodash, is a single node.
 
 Say braces is compromised. The graph names every project that reaches it, with the shortest chain for each.
 
@@ -12,4 +12,4 @@ The same graph, as one offline page. Pick a package, and the projects it reaches
 
 It also runs as an MCP server. Started read-only, the tool that ingests lockfiles is not even offered. This is the call an agent makes before it touches a dependency, here from a plain inspector, on lodash.
 
-Under it all is one plain Relate file, and any question is a Cypher query away. Blast is free, open source, and built on Relate. Clone it, and follow the quick start in the readme.
+Under it all is one plain Relate file. Query the stored graph with Cypher. Blast is free, open source, and built on Relate. Clone it, and follow the quick start in the readme.

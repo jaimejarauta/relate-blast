@@ -287,9 +287,9 @@ function pick(id){
   if(id===f.id){summary();return}
   const proj=on.map(p=>p[0]).filter((v,i,a)=>a.indexOf(v)===i),p0=on.slice().sort((a,b)=>a.length-b.length)[0],isP=f.projects.includes(id);
   dt.textContent='Chain and upgrade path';
-  let h=`<p>${isP?`<b>${esc(id)}</b> reaches ${esc(f.label)}`:`<code>${esc(short(id))}</code> sits on the way from ${proj.map(esc).join(', ')}`} along ${on.length} ${plural(on.length,'chain','chains')}. The shortest:</p>`+steps(p0,col(f.worst));
+  let h=`<p>${isP?`<b>${esc(id)}</b> reaches ${esc(f.label)}`:`<code>${esc(short(id))}</code> sits on the way from ${proj.map(esc).join(', ')}`} along ${on.length} drawn ${plural(on.length,'chain','chains')}. The shortest:</p>`+steps(p0,col(f.worst));
   const pr=p0[0],gates=(f.gates[pr]||[]).filter(n=>n!==f.id);
-  h+=`<div class="fixbox"><b>What to change.</b> ${f.fix_to?`Upgrade <code>${esc(f.name)}</code> to <b>${esc(f.fix_to)}</b>. That version clears the loaded advisories for it. ${f.projects.map(esc).join(', ')} each need a release their other dependencies allow.`:'No version fixes every known flaw. Replace the package or pin around <code>'+esc(f.label)+'</code>.'}
+  h+=`<div class="fixbox"><b>What to change.</b> ${f.fix_to?`Upgrade <code>${esc(f.name)}</code> to <b>${esc(f.fix_to)}</b>. That version clears the loaded advisories for it. ${f.projects.map(esc).join(', ')} each need a release their other dependencies allow.`:'No safe version turned up among the versions the advisories name. Replace the package or pin around <code>'+esc(f.label)+'</code>.'}
   ${gates.length?`<br><span class="mut">Every chain from ${esc(pr)} runs through ${gates.map(n=>'<code>'+esc(short(n))+'</code>').join(', ')}. Upgrading one of them also cuts the chain, but only if its new release drops the vulnerable version.</span>`:''}</div>`;
   detail.innerHTML=h;
 }
@@ -434,7 +434,7 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
     }
     sub = (f"This page covers the packages with known flaws" + (f" in {project}" if project else " across all projects") +
            f". The first picture shows the {min(MAX_FOCUS, len(adv))} that matter most, with up to {MAX_FOCUS_PATHS} chains each. "
-           "The tables and the command line list everything.")
+           "The tables show the most severe items only (the plan stops at eight steps); the command line lists everything.")
     return (
         TEMPLATE.replace("__SUBTITLE__", html.escape(sub))
         .replace("__CYPHER__", analysis.EXPOSURE_CYPHER.strip().replace("<", "&lt;"))

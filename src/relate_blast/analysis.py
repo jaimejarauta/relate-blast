@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from packaging.version import InvalidVersion, Version
+
 from .advisories import _canon, export_records, sev_rank
 from .store import Store
 from .versions import cmp, in_ranges, vkey
@@ -110,6 +112,18 @@ def summarize(rows: list[dict]) -> list[dict]:
     return sorted(g.values(), key=lambda e: (-sev_rank(e["severity"]), e["project"], e["package"], e["advisory"]))
 
 
+def finding_key(r: dict) -> tuple:
+    """(advisory, ecosystem, name, version) with PyPI names and versions in canonical form, so Foo 1.0 equals foo 1.0.0."""
+    eco, rest = r["package"].split("#")[0].split(":", 1)
+    name, ver = rest.rsplit("@", 1)
+    if eco == "PyPI":
+        try:
+            ver = Version(ver)  # PEP 440 equality: 1.0 == 1.0.0
+        except InvalidVersion:
+            pass
+    return (r["advisory"], eco, _canon(eco, name), ver)
+
+
 def diff_rows(before: list[dict], after: list[dict]) -> tuple[list[dict], list[dict], int]:
     """Introduced, resolved and unchanged exposure between two summarized row sets.
 
@@ -118,7 +132,7 @@ def diff_rows(before: list[dict], after: list[dict]) -> tuple[list[dict], list[d
     so any new affected version fails a CI gate even when the count stays flat.
     """
     def keyed(rows):
-        return {(r["advisory"], r["package"].split("#")[0]): r for r in rows}
+        return {finding_key(r): r for r in rows}
 
     b, a = keyed(before), keyed(after)
     return [a[k] for k in a if k not in b], [b[k] for k in b if k not in a], len(a.keys() & b.keys())
@@ -214,7 +228,7 @@ def fix_plan(store: Store, project: str | None = None, min_severity: str | None 
                 "reopened_by": reopen.get(best, []),  # advisories that raised the target above the nominal fixed version
                 "projects": sorted({k[0] for k in got}),
                 "advisory_count": len({k[1] for k in got}),
-                "advisories": sorted({k[1] for k in got}, key=lambda a: -sev_rank(_sev_of(meta, got, a)))[:10],
+                "advisories": sorted({k[1] for k in got}, key=lambda a: (-sev_rank(_sev_of(meta, got, a)), a))[:10],
                 "worst": max((meta[k]["severity"] for k in got), key=sev_rank),
             }
         )

@@ -12,11 +12,13 @@
 
 ## Project description (paste)
 
+Say `braces` is compromised tomorrow. Which of your projects does it reach, and through what? `blast drill npm:braces` answers in one command, before any advisory exists.
+
 ### Inspiration
-Vulnerability scanners such as `npm audit` look at one project at a time. If you keep several projects, the useful questions cover all of them. Which of my projects does this flaw reach? Which upgrade would help most? Will this lockfile change make things worse? These are questions about connections, so a graph database fits. Relate runs inside the application as a single file, with no server and no signup.
+If you keep several projects, the useful security questions cover all of them. Which of my projects does this flaw reach? Which upgrade would help most? Will this lockfile change make things worse? These are questions about connections, so a graph database fits. Relate runs inside the application as a single file, with no server and no signup.
 
 ### What it does
-Say `braces` is compromised tomorrow. Which of your projects does it reach, and through what? `blast drill npm:braces` answers in one command, before any advisory exists. In the demo, three of the five projects reach it, all two levels down, and Blast prints the shortest chain for each.
+In the demo, with `blast drill npm:braces`, three of the five projects reach it, all two levels down, and Blast prints the shortest chain for each.
 
 To do that, Blast loads the lockfiles you have (npm, uv, Poetry, pinned `requirements.txt` and Cargo) into one local graph. A lockfile is the file that pins every package version a project installs. The graph is one Relate file, joined with public advisory data from OSV. Projects depend on packages, packages depend on other packages, and advisories affect package versions. We call a vulnerable version that sits anywhere in a project's dependency graph an exposure.
 

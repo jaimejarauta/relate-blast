@@ -40,7 +40,8 @@ def scene_key(name, tl):  # what a scene's picture depends on: its command, its 
     src = hashlib.sha1(b"".join(p.read_bytes() for p in [Path(__file__), *sorted((ROOT / "src" / "relate_blast").glob("*.py"))])).hexdigest()
     store = ROOT / "data" / "blast.rl"; sc = tl[name]
     beats = [(b["t0"], b["t1"], b["cap"], b["wav"].name) for b in sc["beats"]]
-    return digest(name, TERM.get(name), round(sc["dur"], 3), beats, src, hashlib.sha1(store.read_bytes()).hexdigest() if store.is_file() else "")
+    inputs = [hashlib.sha1(p.read_bytes()).hexdigest() for p in sorted((ROOT / "examples").rglob("package-lock.json"))] if name == "diff" else []  # the CI scene reads both lockfiles
+    return digest(name, TERM.get(name), round(sc["dur"], 3), beats, src, inputs, hashlib.sha1(store.read_bytes()).hexdigest() if store.is_file() else "")
 
 
 def clip(s): return CACHE / "tts" / f"{digest(s, N.VOICE, N.SPEED, N.TRIM)}.wav"

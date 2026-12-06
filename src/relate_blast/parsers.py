@@ -163,10 +163,12 @@ def parse_uv(path: str, project: str) -> Lock:
                     lock.edges.add((me, t))
     for r in roots:
         for d in r.get("dependencies", []):
+            _root_marker(lock, d)
             for t in targets(d):
                 lock.direct[t] = False
         for grp in list(r.get("dev-dependencies", {}).values()) + list(r.get("optional-dependencies", {}).values()):
             for d in grp:
+                _root_marker(lock, d)
                 for t in targets(d):
                     lock.direct.setdefault(t, True)
     if not roots:
@@ -174,11 +176,28 @@ def parse_uv(path: str, project: str) -> Lock:
     return lock
 
 
+def _root_marker(lock: Lock, d: dict) -> None:
+    """A project's own dependency with a marker: moving it to another platform must not read as a clean diff."""
+    if d.get("marker"):
+        lock.axis_markers.add(("root", d["name"], " ".join(d["marker"].split()), d.get("version", "")))
+
+
 def _roots_heuristic(lock: Lock) -> None:
     has_parent = {b for _, b in lock.edges}
     for i in lock.packages:
         if i not in has_parent:
             lock.direct[i] = False
+
+
+def _poetry_marker(lock: Lock, where: str, spec) -> None:
+    """Poetry constraints are not evaluated, so any marker, platform or Python condition is kept to flag a change as unmodelled."""
+    for s in spec if isinstance(spec, list) else [spec]:
+        if isinstance(s, dict):
+            cond = {k: s[k] for k in ("markers", "platform", "python") if k in s}
+            if cond:
+                lock.axis_markers.add((where, json.dumps(cond, sort_keys=True), ""))
+        elif isinstance(s, str) and ";" in s:  # PEP 508 text
+            lock.axis_markers.add((where, " ".join(s.split(";", 1)[1].split()), ""))
 
 
 def parse_poetry(path: str, project: str) -> Lock:
@@ -189,7 +208,8 @@ def parse_poetry(path: str, project: str) -> Lock:
     by = _versions_by_name(lock)
     for p in data.get("package", []):
         me = pid("PyPI", p["name"], p["version"])
-        for d in p.get("dependencies", {}):
+        for d, spec in p.get("dependencies", {}).items():
+            _poetry_marker(lock, f"{p['name']} -> {d}", spec)
             for t in by.get(_norm(d), []):
                 lock.edges.add((me, t))
     pyproj = os.path.join(os.path.dirname(path), "pyproject.toml")
@@ -198,10 +218,16 @@ def parse_poetry(path: str, project: str) -> Lock:
         py = tomllib.load(open(pyproj, "rb"))
         for d in py.get("project", {}).get("dependencies", []):
             names.add(_norm(re.split(r"[ <>=!~;\[(]", d, 1)[0]))
+            if ";" in d:
+                _poetry_marker(lock, "root", d)
         poet = py.get("tool", {}).get("poetry", {})
         names |= {_norm(n) for n in poet.get("dependencies", {}) if n.lower() != "python"}
+        for n, spec in poet.get("dependencies", {}).items():
+            _poetry_marker(lock, f"root -> {n}", spec)
         for g in poet.get("group", {}).values():
             names |= {_norm(n) for n in g.get("dependencies", {})}
+            for n, spec in g.get("dependencies", {}).items():
+                _poetry_marker(lock, f"root -> {n}", spec)
     for n in names:
         for t in by.get(n, []):
             lock.direct[t] = False
@@ -339,6 +365,20 @@ def _marker_active(marker: str, python: str | None, platform: str | None) -> boo
     return False
 
 
+_OTHER_PLATFORMS = [{"sys_platform": s, "platform_system": ps, "os_name": o} for s, ps, o in
+                    (("freebsd", "FreeBSD", "posix"), ("freebsd13", "FreeBSD", "posix"), ("cygwin", "CYGWIN_NT-10.0", "posix"), ("aix", "AIX", "posix"), ("sunos5", "SunOS", "posix"))]
+
+
+def _other_platform(marker: str, active: bool) -> bool:
+    """Does a platform marker depend on a system Blast does not model (FreeBSD and the like)? Then a move to or from it is invisible."""
+    if not re.search(r"sys_platform|platform_system|os_name", marker):
+        return False
+    m = Marker(marker)
+    if not active:  # false on Linux, macOS and Windows: it only applies somewhere else
+        return True
+    return any(m.evaluate({**e, "python_version": "3.12", "python_full_version": "3.12.0", "platform_machine": "x86_64"}) for e in _OTHER_PLATFORMS)
+
+
 def parse_requirements(path: str, project: str, python: str | None = None, platform: str | None = None) -> Lock:
     lock = Lock(project, "PyPI", path)
     for line in _requirement_lines(path, set()):
@@ -358,6 +398,8 @@ def parse_requirements(path: str, project: str, python: str | None = None, platf
                 lock.axis_markers.add((_norm(m.group(1)), " ".join(m.group(3).split()), m.group(2)))
             try:
                 active = _marker_active(m.group(3), python, platform) if m.group(3) else True
+                if m.group(3) and not platform and _other_platform(m.group(3), active):
+                    lock.axis_markers.add((_norm(m.group(1)), " ".join(m.group(3).split()), m.group(2)))
             except InvalidMarker:
                 lock.skipped.append(line)
                 continue

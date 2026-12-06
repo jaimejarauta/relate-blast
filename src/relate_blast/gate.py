@@ -27,7 +27,7 @@ def compare(recs: list[dict], old_path: str, new_path: str, python: str | None =
         return _compare_once(recs, old, new)
     runs = [_run(recs, *(parse_lockfile(p, n, py, pf) for p, n in ((old_path, "before"), (new_path, "after"))))
             for py in pys for pf in pfs]
-    key = lambda r: (r["advisory"], r["package"].split("#")[0])
+    key = analysis.finding_key
     introduced = {key(r): r for run in runs for r in run[2]}
     # resolved only if no target still has it after the change: a pin made Linux-only is not resolved for Linux
     still = {k for run in runs for k in run[5]}
@@ -68,7 +68,7 @@ def _run(recs: list[dict], old: Lock, new: Lock) -> tuple[Lock, Lock, list, list
     rows = analysis.summarize(analysis.exposure(mem))
     before, after = ([r for r in rows if r["project"] == p] for p in ("before", "after"))
     introduced, resolved, _ = analysis.diff_rows(before, after)
-    k = lambda rs: {(r["advisory"], r["package"].split("#")[0]) for r in rs}
+    k = lambda rs: {analysis.finding_key(r) for r in rs}
     return old, new, introduced, resolved, k(before) & k(after), k(after)
 
 
@@ -105,7 +105,9 @@ def lockfile_verdict(store: Store, project: str, candidate: str, python: str | N
            "new_findings": [{"advisory": r["advisory"], "severity": r["severity"], "package": r["package"].split(":", 1)[-1]}
                             for r in sorted(introduced, key=lambda r: -advisories.sev_rank(r["severity"]))[:10]]}
     scope = f"Checked against the {len({r['id'] for r in recs})} advisories loaded in this graph only."
-    if introduced:
+    if introduced and old.skipped:  # the old file has lines Blast could not read, so "new" may be old
+        out.update(verdict="inconclusive", reason=f"Inconclusive: {len(introduced)} finding(s) look new, but {len(old.skipped)} requirement line(s) in the current file have no exact pin and were not read, so they may not be new. {scope}")
+    elif introduced:
         top = out["new_findings"][0]
         out.update(verdict="fail", reason=f"Fail: the change adds {len(introduced)} new finding(s), the worst {_worst(introduced)}, "
                    f"for example {top['advisory']} on {top['package']}. It removes {len(resolved)}. {scope}")
@@ -134,7 +136,7 @@ def bump_verdict(store: Store, project: str, spec: str) -> dict:
     index, nodes = reach_index(store)
     if project not in index:
         return {"verdict": "inconclusive", "reason": f"Unknown project {project!r}. Use list_projects to see the names."}
-    ecos = {nodes[i]["eco"] for i in index[project] if nodes[i]["name"] == name and eco in (None, nodes[i]["eco"])}
+    ecos = {nodes[i]["eco"] for i in index[project] if analysis.same_name(nodes[i]["eco"], nodes[i]["name"], name) and eco in (None, nodes[i]["eco"])}
     if len(ecos) != 1:
         return {"verdict": "inconclusive", "reason": f"{name} is not a dependency of {project}, or it is ambiguous; add the ecosystem, like npm:{name}@{ver}."}
     eco = ecos.pop()

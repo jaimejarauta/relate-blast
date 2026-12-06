@@ -7,8 +7,8 @@ NARR = {
     "shared": [
         (f"When one package is vulnerable, which of your projects does it reach? Here, three of these five pin the same {L}.",
          "When one package is vulnerable, which of your projects does it reach? Here, three of these five pin the same lodash."),
-        (f"{B} reads their lockfiles into one Relate graph, where a version several projects share is a single node.",
-         "Blast reads their lockfiles into one Relate graph, where a version several projects share is a single node."),
+        (f"{B} reads their lockfiles into one Relate graph, where a version they share, like this {L}, is a single node.",
+         "Blast reads their lockfiles into one Relate graph, where a version they share, like this lodash, is a single node."),
     ],
     "drill": [
         ("Say braces is compromised. The graph names every project that reaches it, with the shortest chain for each.",
@@ -40,8 +40,8 @@ NARR = {
          "This is the call an agent makes before it touches a dependency, here from a plain inspector, on lodash."),
     ],
     "end": [
-        ("Under it all is one plain Relate file, and any question is a Cypher query away.",
-         "Under it all is one plain Relate file, and any question is a Cypher query away."),
+        ("Under it all is one plain Relate file. Query the stored graph with Cypher.",
+         "Under it all is one plain Relate file. Query the stored graph with Cypher."),
         (f"{B} is free, open source, and built on Relate. Clone it, and follow the quick start in the readme.",
          "Blast is free, open source, and built on Relate. Clone it, and follow the quick start in the README."),
     ],
