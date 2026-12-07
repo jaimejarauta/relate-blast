@@ -118,7 +118,8 @@ def cmd_fix(a, store):
     if plan["uncovered"]:
         print(f"\n{plan['uncovered']} exposures are NOT covered by any step (the plan found no safe version and no parent upgrade that covers them; it does not check what a parent's new release pulls in).")
     if plan["no_fix_items"]:
-        print(f"\n{plan['no_fix_items']} exposures have no released fix in this snapshot; upgrading that package cannot resolve them (a parent that drops it might).")
+        n = plan['no_fix_items']
+        print(f"\n{n} exposure{'s have' if n != 1 else ' has'} no released fix in this snapshot; upgrading that package cannot resolve {'them' if n != 1 else 'it'} (a parent that drops it might).")
     if plan["steps"] and plan["steps"][0]["role"] != "vulnerable package":
         print("\nnote: transitive/direct parents resolve the exposure only if their new release stops pulling the vulnerable version.")
     print("\nnote: 'own' = on that package with a released fix; 'downstream' counts depend on the new release dropping the vulnerable child.")
@@ -132,7 +133,7 @@ def cmd_shared(a, store):
     if not rows:
         print("no vulnerable package is shared by several projects")
     for r in rows[: a.limit]:
-        print(f"{short(r['package']):<28} {r['advisory_count']:>3} advisories  shared by {clean(', '.join(r['projects']))}")
+        print(f"{short(r['package']):<28} {r['advisory_count']:>3} advisor{'ies' if r['advisory_count'] != 1 else 'y  '}  shared by {clean(', '.join(r['projects']))}")
 
 
 def cmd_cypher(a, store):
