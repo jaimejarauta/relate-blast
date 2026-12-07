@@ -192,7 +192,7 @@ def _bump_verdict(store: Store, project: str, spec: str) -> dict:
     if hits:
         worst = max(hits, key=lambda r: advisories.sev_rank(r["severity"]))
         return {"verdict": "fail", "project": project, "advisories": [r["id"] for r in hits][:10],
-                "reason": f"Fail: {name}@{ver} is covered by {len(hits)} loaded advisory(ies), the worst {worst['severity']} ({worst['id']})."}
+                "reason": f"Fail: {name}@{ver} is covered by {len(hits)} loaded {"advisory" if len(hits) == 1 else "advisories"}, the worst {worst['severity']} ({worst['id']})."}
     if advisories.queried_id(eco, name, ver) not in advisories.queried(store):
         return {"verdict": "inconclusive", "project": project, "advisories": [],
                 "reason": f"Inconclusive: the feed was never queried for {name}@{ver}, so an empty result proves nothing. "

@@ -112,7 +112,7 @@ def cmd_fix(a, store):
         print(f"{i:>2}. {short(s['package'])}{to}  [{s['role']}]  potentially covers {s['own'] + s['downstream']} [{', '.join(parts)}] ({s['worst']}) in {clean(', '.join(s['projects']))}  | cumulative {done}/{plan['exposed_items']}")
         if s["witness"]:
             w = s["witness"]
-            print(f"      seen clean in {clean(w['project'])}: {short(w['package'])} and the {w['dependencies']} packages under it there have no loaded advisory (evidence, not proof: {clean(', '.join(s['projects']))} may resolve them differently)")
+            print(f"      seen clean in {clean(w['project'])}: {short(w['package'])} and the {w['dependencies']} {'package' if w['dependencies'] == 1 else 'packages'} under it there have no loaded advisory (evidence, not proof: {clean(', '.join(s['projects']))} may resolve them differently)")
         if s["reopened_by"]:
             print(f"      note: {clean(', '.join(s['reopened_by']))} also affect(s) lower versions; target raised to the first version no known advisory covers" if s["upgrade_to"] else f"      note: {clean(', '.join(s['reopened_by']))} affect every candidate; no safe version known")
     if plan["uncovered"]:
