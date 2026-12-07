@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from relate_blast import viz, advisories, analysis, ingest, versions
+from relate_blast import viz, advisories, analysis, ingest, reach, versions
 from relate_blast.parsers import parse_lockfile
 from relate_blast.store import Store
 
@@ -249,7 +249,7 @@ def test_viewer_is_offline_and_embeds_data(tiny):
 def test_cypher_catalogue_runs_in_relate(tiny):
     from relate_blast import analysis
 
-    assert len(analysis.QUERIES) == 6
+    assert len(analysis.QUERIES) == 7
     assert all("MATCH" in q for q in analysis.QUERIES.values())
     assert tiny.run(analysis.SHARED_CYPHER)[0]["package"] == "npm:c@1.1.0"
 
@@ -1226,6 +1226,8 @@ def test_shared_deep_chains_stay_fast_across_many_projects():
     assert len(analysis.why(s, "n7")) == 6
     assert analysis.shared_exposure(s)[0]["projects"] == [f"p{k}" for k in range(6)]
     assert analysis.blast_radius(s, "n7@1.0.0")["results"][0]["transitive_dependents"] == 7
+    d = reach.drill(s, "n7")
+    assert d["total_projects"] == 6 and {p["hops"] for p in d["projects"]} == {4}  # n0 -> n2 -> n4 -> n6 -> n7, the skip edges
     assert time.time() - t < 2
 
 

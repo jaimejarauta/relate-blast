@@ -405,11 +405,21 @@ def shared_exposure(store: Store, min_projects: int = 2) -> list[dict]:
     return out
 
 
-# The one query behind `blast drill` and `blast spof`; the walk outwards from each project's direct dependencies runs in Python.
+# The drill: one shortest path per project from the package up to a direct dependency, using a Cypher 25 quantified
+# path pattern. Every hop must carry that project's name, as in the exposure walk.
+DRILL_CYPHER = f"""
+MATCH (v:Package) WHERE v.id IN $ids
+MATCH (pr:Project)
+MATCH path = SHORTEST 1 (v)(()<-[e:DEPENDS_ON WHERE e.project = pr.name]-()){{0,{MAX_DEPTH}}}(:Package)<-[:DIRECT]-(pr)
+RETURN pr.name AS project, v.id AS package, [n IN reverse(nodes(path)) WHERE n:Package | n.id] AS chain
+"""
+
+# `blast spof` scores every package at once, so it reads the project-scoped edges and walks them in Python.
 EDGES_CYPHER = "MATCH (a:Package)-[e:DEPENDS_ON]->(b:Package) RETURN a.id AS a, b.id AS b, e.project AS project"
 
 QUERIES = {
-    "drill / spof (project-scoped dependency edges)": EDGES_CYPHER,
+    "drill (shortest path per project, Cypher 25)": DRILL_CYPHER,
+    "spof (project-scoped dependency edges)": EDGES_CYPHER,
     "exposure / fix / viz (reverse path walk from each advisory)": EXPOSURE_CYPHER,
     "shared (cross-project exposure)": SHARED_CYPHER,
     "why (every chain to a package)": WHY_CYPHER,

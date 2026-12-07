@@ -86,13 +86,12 @@ def focus_data(rows: list[dict], index: dict | None = None) -> list[dict]:
 
 def drill_data(store: Store, limit: int = MAX_DRILLS) -> list[dict]:
     """The most widely reached packages (plus the demo drill), each with the projects it reaches and their shortest chains."""
-    ri = reach.reach_index(store)
-    picks = [r["package"] for r in reach.spof(store, limit, ri)]
+    picks = [r["package"] for r in reach.spof(store, limit)]
     if DRILL_DEFAULT not in picks:
         picks.insert(0, DRILL_DEFAULT)
     out = []
     for spec in picks:
-        d = reach.drill(store, spec, ri)
+        d = reach.drill(store, spec)
         if d["projects"]:
             out.append({"id": spec, "of": d["of"], "versions": d["versions_in_graph"], "projects": [{**p, "chain": [p["project"], *p["chain"]]} for p in d["projects"]]})
     return out

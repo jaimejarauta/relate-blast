@@ -48,7 +48,7 @@ For the demo candidate, the diff removes 23 findings and adds 36. A finding is o
 
 ### The main Cypher Blast runs
 
-`blast cypher` prints the six main traversal and lookup queries. Exposure, the fix plan and the viewer walk backwards from each advisory, so the search starts at a few nodes rather than the whole graph. Each dependency edge carries its project, so one project's `node_modules` tree cannot leak into another.
+`blast cypher` prints the seven main traversal and lookup queries. Exposure, the fix plan and the viewer walk backwards from each advisory, so the search starts at a few nodes rather than the whole graph. Each dependency edge carries its project, so one project's `node_modules` tree cannot leak into another.
 
 ```cypher
 MATCH (a:Advisory)-[x:AFFECTS]->(v:Package)<-[dr:DIRECT]-(pr:Project)
@@ -80,7 +80,16 @@ CALL {
 RETURN v.ecosystem + ':' + v.name + '@' + v.version AS package, collect(DISTINCT pr.name) AS projects, collect(DISTINCT a.id) AS advisories
 ```
 
-`blast why` runs the same walk from a package instead of an advisory. `blast check` adds an `OPTIONAL MATCH` on the advisory and counts dependents with the same per-project walk.
+The incident drill asks Relate for one shortest chain per project with a Cypher 25 `SHORTEST` path pattern, so it never lists the many parallel paths through shared packages:
+
+```cypher
+MATCH (v:Package) WHERE v.id IN $ids
+MATCH (pr:Project)
+MATCH path = SHORTEST 1 (v)(()<-[e:DEPENDS_ON WHERE e.project = pr.name]-()){0,64}(:Package)<-[:DIRECT]-(pr)
+RETURN pr.name AS project, v.id AS package, [n IN reverse(nodes(path)) WHERE n:Package | n.id] AS chain
+```
+
+`blast why` runs the exposure walk from a package instead of an advisory. `blast check` adds an `OPTIONAL MATCH` on the advisory and counts dependents with the same per-project walk.
 
 `blast diff OLD NEW` parses two lockfiles into a throw-away in-memory Relate graph and runs the exposure query on it. It applies the same graph reasoning to a change that has not happened yet.
 
@@ -107,7 +116,7 @@ The graph has this shape:
 
 - **The model.** The demo store holds 5 projects, 765 package versions, 2,145 dependency edges scoped to a project, 226 advisory records, and 177 advisory-to-package matches.
 
-- **Cypher features.** Variable-length paths `[:DEPENDS_ON*0..63 {project: ...}]` walked backwards from an advisory, `UNION ALL` and `CALL` subqueries, `nodes(path)`, batched `UNWIND ... MERGE` loads, range indexes, list comprehensions, and `OPTIONAL MATCH` with `collect`. They run on Relate's Cypher 25 engine, though none of them is specific to Cypher 25.
+- **Cypher features.** Variable-length paths `[:DEPENDS_ON*0..63 {project: ...}]` walked backwards from an advisory, `UNION ALL` and `CALL` subqueries, `nodes(path)`, batched `UNWIND ... MERGE` loads, range indexes, list comprehensions, and `OPTIONAL MATCH` with `collect`. The drill uses a Cypher 25 quantified path pattern with `SHORTEST 1` and a per-hop `WHERE`.
 
 - **Python binding.** `pip install relate-db`. The MCP query tool opens the store with `read_only=True`, and Relate itself rejects writes.
 
@@ -186,7 +195,7 @@ The advisory data is an OSV snapshot taken on 2026-11-29, and the counts above a
 | `blast drill [ECO:]PKG[@VER]` | The incident drill. Treats a package as compromised, with no advisory needed, and lists every project that reaches it, with the shortest chain and the number of hops. |
 | `blast spof` | Ranks packages by a score. Each project adds 1 / (1 + hops to its nearest copy), so a package that projects use directly or close by can rank above one that more projects reach deep down. It counts concentration only, not maintainers. |
 | `blast shared` | Lists vulnerable package versions that several projects reach. |
-| `blast cypher` | Prints the six main traversal and lookup queries. It does not list the advisory read behind `fix` or the writes in `ingest.py` and `advisories.py`. |
+| `blast cypher` | Prints the seven main traversal and lookup queries. It does not list the advisory read behind `fix` or the writes in `ingest.py` and `advisories.py`. |
 | `blast why PKG[@VER]` | Prints one shortest chain per project and package version. Chains deeper than 64 edges are not followed. `blast exposure` shows one row per project, advisory and package. |
 | `blast check PKG[@VER]` | Shows the blast radius before a change: advisories, dependents, and a candidate version to move to. |
 | `blast diff OLD NEW` | Compares two lockfiles against the loaded advisories. `--fail-on-new` exits 1 when a new affected version appears. It exits 2 when the check is incomplete: no advisory feed is loaded, requirement lines without an exact pin, a candidate version the feed never covered, a target marker Blast cannot place, an npm workspace lockfile, or no network for `--sync`. `--sync` also writes the answers back into the chosen store. `--python` and `--platform` set the target for `requirements.txt` markers. |

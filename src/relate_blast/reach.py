@@ -1,14 +1,15 @@
 """Who reaches a package: the incident drill and the single-point-of-failure ranking.
 
-Both read the project-scoped edges once and walk outwards from each project's direct dependencies,
-breadth first, so every package gets its shortest chain without enumerating the (many) parallel paths.
+The drill asks Relate for one shortest path per project (Cypher 25 `SHORTEST 1`), so the parallel paths through
+diamonds are never enumerated. The ranking scores every package at once, so it reads the project-scoped edges
+once and walks outwards from each project's direct dependencies, breadth first.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict, deque
 
-from .analysis import EDGES_CYPHER, MAX_DEPTH, same_name, same_version, split_spec
+from .analysis import DRILL_CYPHER, EDGES_CYPHER, MAX_DEPTH, same_name, same_version, split_spec
 from .store import Store
 
 _DIRECT = "MATCH (pr:Project)-[:DIRECT]->(d:Package) RETURN pr.name AS project, d.id AS id"
@@ -54,31 +55,29 @@ def split_package(spec: str) -> tuple[str | None, str, str]:
     return eco, name, ver
 
 
-def drill(store: Store, spec: str, ri: tuple | None = None) -> dict:
+def drill(store: Store, spec: str) -> dict:
     """Treat a package as compromised: every project that reaches it, with its shortest chain. No advisory needed."""
     eco, name, ver = split_package(spec)
-    index, nodes = ri or reach_index(store)
     ver = ver.split("#")[0]
-    hit = {i for i, n in nodes.items() if same_name(n["eco"], n["name"], name) and (eco is None or n["eco"] == eco) and (not ver or same_version(n["eco"], n["version"], ver))}
-    projects = []
-    for project in sorted(index):
-        reached = [i for i in hit if i in index[project]]
-        if not reached:
-            continue
-        end = min(reached, key=lambda i: (index[project][i][0], i))
-        chain, cur = [], end
-        while cur is not None:
-            chain.append(cur)
-            cur = index[project][cur][1]
-        projects.append({"project": project, "package": end, "hops": index[project][end][0], "chain": chain[::-1],
-                         "versions": sorted({nodes[i]["version"] for i in reached})})
-    return {"query": spec, "found": bool(hit), "projects": projects, "total_projects": len(projects), "of": len(index),
-            "versions_in_graph": sorted({nodes[i]["version"] for i in hit})}
+    with store.snapshot():
+        nodes, projects = store.run(_NODES), store.run(_PROJECTS)
+        hit = {n["id"]: n["version"] for n in nodes if same_name(n["eco"], n["name"], name) and (eco is None or n["eco"] == eco) and (not ver or same_version(n["eco"], n["version"], ver))}
+        rows = store.run(DRILL_CYPHER, {"ids": sorted(hit)}) if hit else []
+    best: dict[str, dict] = {}
+    versions: dict[str, set] = {}
+    for r in rows:
+        versions.setdefault(r["project"], set()).add(hit[r["package"]])
+        p = best.get(r["project"])
+        if p is None or (len(r["chain"]) - 1, r["package"]) < (p["hops"], p["package"]):
+            best[r["project"]] = {"project": r["project"], "package": r["package"], "hops": len(r["chain"]) - 1, "chain": r["chain"]}
+    out = [{**p, "versions": sorted(versions[name])} for name, p in sorted(best.items())]
+    return {"query": spec, "found": bool(hit), "projects": out, "total_projects": len(out), "of": len(projects),
+            "versions_in_graph": sorted(set(hit.values()))}
 
 
-def spof(store: Store, limit: int = 20, ri: tuple | None = None) -> list[dict]:
+def spof(store: Store, limit: int = 20) -> list[dict]:
     """Packages ranked by how many projects reach them; a project's weight is 1 / (1 + hops to its nearest copy)."""
-    index, nodes = ri or reach_index(store)
+    index, nodes = reach_index(store)
     best: dict[tuple, dict[str, int]] = defaultdict(dict)
     for project, seen in index.items():
         for pid, (depth, _) in seen.items():
