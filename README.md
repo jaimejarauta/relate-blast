@@ -2,7 +2,7 @@
 
 Blast loads the lockfiles you have into one local graph, so you can see which projects a bad package reaches before you change anything. A lockfile is the file that pins every package version a project installs. The graph is a single [Relate](https://relatedb.ai) file (Neo4j's embedded graph database), and Blast joins it with public advisories from OSV. It ships as a command line tool, an offline HTML viewer and an MCP server, so a coding agent can ask before it edits a lockfile.
 
-Demo video (1:39): https://youtu.be/J4Dto4BSFwg
+Demo video (1:27): https://youtu.be/iGBpko4YfHo
 
 Live viewer, no install: https://jaimejarauta.github.io/relate-blast/blast-demo.html
 
