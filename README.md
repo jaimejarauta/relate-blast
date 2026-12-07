@@ -4,7 +4,36 @@ Blast loads the lockfiles you have into one local graph, so you can see which pr
 
 Demo video (1:39): https://youtu.be/J4Dto4BSFwg
 
+Live viewer, no install: https://jaimejarauta.github.io/relate-blast/blast-demo.html
+
+Built for the Relate by Neo4j hackathon. No language model, API key or server is involved. The demo uses real lockfiles (npm, uv, Cargo) and a bundled advisory snapshot.
+
 ![Blast radius view: the vulnerable package in the centre, dependency chains running out to the project](docs/shots/02-upgrade-path.png)
+
+## Use case
+
+Blast is for a developer, or a coding agent working for one, who owns several projects. A per-project scanner says "lodash 4.17.15 is vulnerable" in each repository. Blast adds three things. Three of your projects reach the same lodash node. `decode-uri-component` sits five dependencies below `webpack-dev-server`. Two upgrades, `express` and `lodash`, could clear about a fifth of all exposures across three repositories. It also warns when a batch upgrade adds more findings than it removes. These are graph questions: shared nodes, diamonds and variable-length paths.
+
+The graph has this shape:
+
+```
+(Project)-[:DIRECT {dev}]->(Package)-[:DEPENDS_ON {project}]->(Package)<-[:AFFECTS {fixed}]-(Advisory)
+```
+
+## How it uses Relate
+
+- **Single-file mode.** The store is `data/blast.rl`, committed to the repository (0.7 MB). One file per workspace is easy to copy, commit and hand to an agent, and it needs no server.
+
+- **Sharing the file.** Blast keeps each connection short: it opens the file, works and closes it. It retries for up to 10 seconds if another process holds the file. Four concurrent processes worked in our tests.
+  An open and close takes about 4 ms on the author's Apple-silicon Mac (median of 50). Other machines will differ.
+
+- **The model.** The demo store holds 5 projects, 765 package versions, 2,145 dependency edges scoped to a project, 226 advisory records, and 177 advisory-to-package matches.
+
+- **Cypher features.** Variable-length paths `[:DEPENDS_ON*0..63 {project: ...}]` walked backwards from an advisory, `UNION ALL` and `CALL` subqueries, `nodes(path)`, batched `UNWIND ... MERGE` loads, range indexes, list comprehensions, and `OPTIONAL MATCH` with `collect`. The drill uses a Cypher 25 quantified path pattern with `SHORTEST 1` and a per-hop `WHERE`.
+
+- **Python binding.** `pip install relate-db`. The MCP query tool opens the store with `read_only=True`, and Relate itself rejects writes.
+
+- **Inspect the store yourself.** The main queries are in [docs/CYPHER.md](docs/CYPHER.md). The viewer prints the exposure query. `blast query "MATCH ..."` runs any Cypher. You can also open `data/blast.rl` with the `relate` command line tool.
 
 ## Quickstart
 
@@ -27,6 +56,15 @@ The viewer opens with one question per tab and the answer in a sentence next to 
 
 To rebuild the store from the bundled lockfiles and advisories, write to a fresh file: `blast --db demo-rebuild.rl demo`. The graph and the results come out the same. The file itself differs because it records scan times.
 
+## Where the data lives
+
+- `data/blast.rl` is the persistent Relate store, committed to the repository.
+- `data/osv-snapshot.json` is the advisory feed used to build it: OSV.dev records for the packages in `examples/` (224 GHSA, 1 PYSEC, 1 RUSTSEC). Licences, links and the changes Blast makes to the records are in [`data/NOTICE.md`](data/NOTICE.md). GHSA and PYSEC are CC-BY-4.0, and RUSTSEC is CC0.
+- `examples/` holds real lockfiles generated with `npm`, `uv` and `cargo` from deliberately old dependency pins: webshop, admin-portal, legacy-build, ml-api and cli-tool. They contain lockfiles only, with no application logic (the Cargo fixture has an empty `main`). `examples/candidates/webshop-next` is the hypothetical upgraded webshop that `blast diff` uses.
+- `docs/shots/` holds viewer screenshots, and `docs/blast-demo.html` is the prebuilt viewer.
+
+Stores you build yourself behave differently from the bundled one. `blast scan` keeps lockfiles outside this checkout as absolute paths, which it needs to tell two `api/` repositories apart. `run_cypher` returns stored properties, so a shared `.rl` file, or an MCP session on it, can reveal your directory layout. `list_projects` shows file names only. The bundled store holds relative paths only, and a test checks that.
+
 ## How it differs
 
 Scanners such as `npm audit`, `pip-audit` and Dependabot work on one project at a time. Servers such as GUAC and Dependency-Track look across projects, but they need SBOMs and a running service. Blast needs neither. It reads the lockfiles you already have into one local file, and it can answer "what if this package were compromised tomorrow?" before any advisory exists (`blast drill`).
@@ -46,81 +84,7 @@ What Blast adds is one store for every project's dependency graph, so questions 
 
 For the demo candidate, the diff removes 23 findings and adds 36. A finding is one advisory on one package version. Most of the new ones, 27, are on `axios`. In eight of the 23 removals, the same advisory still affects the package at another version.
 
-### The main Cypher Blast runs
-
-`blast cypher` prints the seven main traversal and lookup queries. Exposure, the fix plan and the viewer walk backwards from each advisory, so the search starts at a few nodes rather than the whole graph. Each dependency edge carries its project, so one project's `node_modules` tree cannot leak into another.
-
-```cypher
-MATCH (a:Advisory)-[x:AFFECTS]->(v:Package)<-[dr:DIRECT]-(pr:Project)
-WHERE $project IS NULL OR pr.name = $project
-RETURN pr.name AS project, a.id AS advisory, a.severity AS severity, a.summary AS summary,
-       x.fixed AS fixed, v.id AS package, dr.dev AS dev, [pr.name, v.id, a.id] AS chain
-UNION ALL
-MATCH (a:Advisory)-[x:AFFECTS]->(v:Package)<-[e:DEPENDS_ON]-(w:Package)
-MATCH path = (w)<-[:DEPENDS_ON*0..63 {project: e.project}]-(d:Package)<-[dr:DIRECT]-(pr:Project {name: e.project})
-WHERE $project IS NULL OR pr.name = $project
-RETURN pr.name AS project, a.id AS advisory, a.severity AS severity, a.summary AS summary,
-       x.fixed AS fixed, v.id AS package, dr.dev AS dev,
-       [n IN reverse(nodes(path)) | coalesce(n.id, n.name)] + [v.id, a.id] AS chain
-```
-
-The first hop below the vulnerable package fixes the project. Every further hop must carry that project's name, so a chain that several projects share is walked once per project and not once per combination of projects.
-
-Shared exposure (`blast shared`, MCP `shared_exposure`) uses the same two-part walk, then groups by package version:
-
-```cypher
-CALL {
-  MATCH (a:Advisory)-[:AFFECTS]->(v:Package)<-[:DIRECT]-(pr:Project)
-  RETURN v, pr, a
-  UNION ALL
-  MATCH (a:Advisory)-[:AFFECTS]->(v:Package)<-[e:DEPENDS_ON]-(w:Package)
-  MATCH (w)<-[:DEPENDS_ON*0..63 {project: e.project}]-(d:Package)<-[:DIRECT]-(pr:Project {name: e.project})
-  RETURN v, pr, a
-}
-RETURN v.ecosystem + ':' + v.name + '@' + v.version AS package, collect(DISTINCT pr.name) AS projects, collect(DISTINCT a.id) AS advisories
-```
-
-The incident drill asks Relate for one shortest chain per project with a Cypher 25 `SHORTEST` path pattern, so it never lists the many parallel paths through shared packages:
-
-```cypher
-MATCH (v:Package) WHERE v.id IN $ids
-MATCH (pr:Project)
-MATCH path = SHORTEST 1 (v)(()<-[e:DEPENDS_ON WHERE e.project = pr.name]-()){0,64}(:Package)<-[:DIRECT]-(pr)
-RETURN pr.name AS project, v.id AS package, [n IN reverse(nodes(path)) WHERE n:Package | n.id] AS chain
-```
-
-`blast why` runs the exposure walk from a package instead of an advisory. `blast check` adds an `OPTIONAL MATCH` on the advisory and counts dependents with the same per-project walk.
-
-`blast diff OLD NEW` parses two lockfiles into a throw-away in-memory Relate graph and runs the exposure query on it. It applies the same graph reasoning to a change that has not happened yet.
-
-The upgrade plan is a greedy set cover: it repeatedly picks the package that clears the most remaining exposures, with severity as the weight. This is a heuristic, not a proven minimum. Whether a project can install a suggested version is not checked: in the demo, `pillow` 13.0.0 clears the loaded advisories, but `ml-api` pins an older Python, so it needs its own compatible update. A package counts for an exposure only if it sits on every returned path to it. Each target version is an exact release reported by an advisory. Blast re-checks it against every loaded advisory for that package, and skips or flags a version that another advisory reopens. It checks the named version only, not every later release.
-
-Built for the Relate by Neo4j hackathon. No language model, API key or server is involved. The demo uses real lockfiles (npm, uv, Cargo) and a bundled advisory snapshot.
-
-## Use case
-
-Blast is for a developer, or a coding agent working for one, who owns several projects. A per-project scanner says "lodash 4.17.15 is vulnerable" in each repository. Blast adds three things. Three of your projects reach the same lodash node. `decode-uri-component` sits five dependencies below `webpack-dev-server`. Two upgrades, `express` and `lodash`, could clear about a fifth of all exposures across three repositories. It also warns when a batch upgrade adds more findings than it removes. These are graph questions: shared nodes, diamonds and variable-length paths.
-
-The graph has this shape:
-
-```
-(Project)-[:DIRECT {dev}]->(Package)-[:DEPENDS_ON {project}]->(Package)<-[:AFFECTS {fixed}]-(Advisory)
-```
-
-## How it uses Relate
-
-- **Single-file mode.** The store is `data/blast.rl`, committed to the repository (0.7 MB). One file per workspace is easy to copy, commit, diff in CI and hand to an agent, and it needs no server.
-
-- **Sharing the file.** Blast keeps each connection short: it opens the file, works and closes it. It retries for up to 10 seconds if another process holds the file. Four concurrent processes worked in our tests.
-  An open and close takes about 4 ms on the author's Apple-silicon Mac (median of 50). Other machines will differ.
-
-- **The model.** The demo store holds 5 projects, 765 package versions, 2,145 dependency edges scoped to a project, 226 advisory records, and 177 advisory-to-package matches.
-
-- **Cypher features.** Variable-length paths `[:DEPENDS_ON*0..63 {project: ...}]` walked backwards from an advisory, `UNION ALL` and `CALL` subqueries, `nodes(path)`, batched `UNWIND ... MERGE` loads, range indexes, list comprehensions, and `OPTIONAL MATCH` with `collect`. The drill uses a Cypher 25 quantified path pattern with `SHORTEST 1` and a per-hop `WHERE`.
-
-- **Python binding.** `pip install relate-db`. The MCP query tool opens the store with `read_only=True`, and Relate itself rejects writes.
-
-- **Inspect the store yourself.** The viewer prints the exposure query. `blast query "MATCH ..."` runs any Cypher. You can also open `data/blast.rl` with the `relate` command line tool.
+The Cypher behind these answers is in [docs/CYPHER.md](docs/CYPHER.md).
 
 ## More commands
 
@@ -208,7 +172,7 @@ The advisory data is an OSV snapshot taken on 2026-11-29, and the counts above a
 claude mcp add blast -- /ABS/PATH/relate-blast/.venv/bin/blast --db /ABS/PATH/relate-blast/data/blast.rl mcp --read-only
 ```
 
-For Codex, Gemini CLI or any other MCP client, use the command `/ABS/PATH/.venv/bin/blast` with the arguments `["--db", "/ABS/PATH/data/blast.rl", "mcp", "--read-only"]` over stdio.
+For Codex, Gemini CLI or any other MCP client, use the command `/ABS/PATH/relate-blast/.venv/bin/blast` with the arguments `["--db", "/ABS/PATH/relate-blast/data/blast.rl", "mcp", "--read-only"]` over stdio.
 
 Use `--read-only` on the committed store. It leaves out `scan_lockfile`, the one tool that changes the store, so an agent cannot alter the demo. With it there are 9 tools, and without it 10:
 
@@ -239,18 +203,9 @@ check_lockfile_change(project "webshop", the candidate package-lock.json)
          It removes 23. Checked against the 226 advisories loaded in this graph only."
 
 incident_drill("npm:braces")
-  3 of 5 projects reach it, all two hops down: admin-portal and webshop through mocha and chokidar,
+  3 of 5 projects reach it, all two hops below a direct dependency: admin-portal and webshop through mocha and chokidar,
   legacy-build through webpack-dev-server and chokidar. No project depends on it directly.
 ```
-
-## Where the data lives
-
-- `data/blast.rl` is the persistent Relate store, committed to the repository.
-- `data/osv-snapshot.json` is the advisory feed used to build it: OSV.dev records for the packages in `examples/` (224 GHSA, 1 PYSEC, 1 RUSTSEC). Licences, links and the changes Blast makes to the records are in [`data/NOTICE.md`](data/NOTICE.md). GHSA and PYSEC are CC-BY-4.0, and RUSTSEC is CC0.
-- `examples/` holds real lockfiles generated with `npm`, `uv` and `cargo` from deliberately old dependency pins: webshop, admin-portal, legacy-build, ml-api and cli-tool. They contain lockfiles only, with no application logic (the Cargo fixture has an empty `main`). `examples/candidates/webshop-next` is the hypothetical upgraded webshop that `blast diff` uses.
-- `docs/shots/` holds viewer screenshots, and `docs/blast-demo.html` is the prebuilt viewer.
-
-Stores you build yourself behave differently from the bundled one. `blast scan` keeps lockfiles outside this checkout as absolute paths, which it needs to tell two `api/` repositories apart. `run_cypher` returns stored properties, so a shared `.rl` file, or an MCP session on it, can reveal your directory layout. `list_projects` shows file names only. The bundled store holds relative paths only, and a test checks that.
 
 ## Tests
 

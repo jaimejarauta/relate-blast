@@ -8,7 +8,7 @@
 
 **Built with (tags):** relate, neo4j, cypher, python, mcp, osv
 
-**Try it out links:** GitHub repo (public, topic `relate`): https://github.com/jaimejarauta/relate-blast. Demo video: https://youtu.be/J4Dto4BSFwg.
+**Try it out links:** GitHub repo (public, topic `relate`): https://github.com/jaimejarauta/relate-blast. Demo video: https://youtu.be/J4Dto4BSFwg. Live viewer (no install): https://jaimejarauta.github.io/relate-blast/blast-demo.html.
 
 ## Project description (paste)
 
@@ -18,7 +18,7 @@ Say `braces` is compromised tomorrow. Which of your projects does it reach, and 
 If you keep several projects, the useful security questions cover all of them. Which of my projects does this flaw reach? Which upgrade would help most? Will this lockfile change make things worse? These are questions about connections, so a graph database fits. Relate runs inside the application as a single file, with no server and no signup.
 
 ### What it does
-In the demo, with `blast drill npm:braces`, three of the five projects reach it, all two levels down, and Blast prints the shortest chain for each.
+In the demo, with `blast drill npm:braces`, three of the five projects reach it, all two hops below a direct dependency, and Blast prints the shortest chain for each.
 
 To do that, Blast loads the lockfiles you have (npm, uv, Poetry, pinned `requirements.txt` and Cargo) into one local graph, joined with public advisory data from OSV. A lockfile pins every package version a project installs. We call a vulnerable version anywhere in a project's dependency graph an exposure.
 
