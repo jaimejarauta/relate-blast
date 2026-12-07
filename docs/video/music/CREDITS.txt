@@ -1,5 +1,5 @@
-"Blip Stream" Kevin MacLeod (incompetech.com)
-Licensed under Creative Commons: By Attribution 4.0 License
-http://creativecommons.org/licenses/by/4.0/
-Source: https://incompetech.com/music/royalty-free/music.html (search "Blip Stream")
-Changes: the track is looped to the length of the video, faded in and out, lowered and ducked under the voice, and mixed with it (tools/make_video_v9.py).
+"Where Dreams Drift" by Ketsa
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Source: https://freemusicarchive.org/music/Ketsa/cc-by-free-to-use-for-anything/where-dreams-drift/ (album "CC BY: Free To Use For Anything", Free Music Archive)
+Changes: the track is lowered, faded in and out, cut to the length of the video, ducked under the voice and mixed with it (tools/make_video_v10.py).

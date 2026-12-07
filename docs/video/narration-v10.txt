@@ -1,0 +1,7 @@
+When one package is vulnerable, which of your projects does it reach? Blast reads all your lockfiles into one Relate graph, and answers on one page. Here, lodash reaches three of these five projects, and the fix sits right beside it: the upgrade to make. Click braces, and the chain that pulls it in appears, box by box, from the project down to the flawed package. Click the project, and its chains light up in the graph. Even with no known flaw: if braces were compromised tomorrow, the incident drill names every project it would reach, with the shortest chain to each.
+
+Before you merge, compare the new lockfile with the old. This one removes some findings, but brings in more, mostly on axios. With the fail flag, that same command returns an error CI can use to block the merge.
+
+It also runs as an MCP server. Started read-only, the tool that ingests lockfiles is not even offered. This is the call an agent makes before it touches a dependency, here from a plain inspector, on lodash.
+
+Under it all is one plain Relate file. Query the stored graph with Cypher. Blast is free, open source, and built on Relate. Clone it, and follow the quick start in the readme.

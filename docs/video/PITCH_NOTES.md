@@ -1,6 +1,6 @@
 # Pitch notes for the demo video (history v3 to v7)
 
-The current cut is `blast-demo-v9.mp4`, script `tools/narration_v9.py` (v8 was removed after the owner's review found it too slide-based and AI-made). The sections below record how v3 to v7 were reasoned.
+The current cut is `blast-demo-v10.mp4`, script `tools/narration_v10.py`: v9 re-cut to open on the redesigned viewer, with new music (v8 was removed after the owner's review found it too slide-based and AI-made). The sections below record how v3 to v7 were reasoned.
 
 Why v3 exists: the owner found v2 hard to follow (terminal walls, large subtitles over the content, a background tone).
 These notes record what was looked up, the techniques chosen and the storyboard that `tools/make_video_v3.py` builds.

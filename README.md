@@ -281,7 +281,7 @@ This project was written with AI coding assistants during the contest period. Th
 - `relate-db` (Relate, Apache-2.0), the `mcp` Python SDK (MIT) and `packaging` (Apache-2.0 or BSD)
 - advisory data from OSV.dev (GHSA, PYSEC, RUSTSEC; see `data/NOTICE.md`)
 - Kokoro-82M (Apache-2.0), which voices the demo video locally and is not part of the runtime
-- music in the demo video: "Blip Stream" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+- music in the demo video: "Where Dreams Drift" by Ketsa (Free Music Archive), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
 
 The project was started on 2026-11-29, and no earlier code is reused. The Relate name is used only to identify the product.
 
