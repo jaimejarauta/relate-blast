@@ -77,6 +77,7 @@ def focus_data(rows: list[dict], index: dict | None = None) -> list[dict]:
                 "n_projects": len(by_proj),  # counted over every chain, not only the drawn ones
                 "n_direct": sum(1 for ps in by_proj.values() if any(len(q) == 2 for q in ps)),
                 "projects": projects,
+                "shortest": {pr: list(ps[0]) for pr, ps in sorted(by_proj.items())},  # every project, drawn or not
                 "gates": gates,
             }
         )
@@ -118,8 +119,6 @@ main.wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:0 44px;padd
 h2{font-size:20px;line-height:1.25;margin:0 0 4px;font-weight:650}
 h3{font-size:15px;margin:0 0 8px;font-weight:650}
 .lede{margin:0 0 14px;color:var(--mut);max-width:62ch}
-.answer{margin:0 0 16px;padding:0 0 0 14px;border-left:4px solid var(--acc);font-size:18px;line-height:1.4;max-width:46ch}
-.answer b{font-weight:650}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
 .chip{border:1px solid var(--line);background:#fff;color:var(--fg);border-radius:4px;padding:4px 9px;cursor:pointer;font:13px var(--mono);display:inline-flex;gap:8px;align-items:baseline}
 .chip:hover{border-color:var(--mut)}.chip[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);background:#eef5f3}
@@ -141,10 +140,6 @@ aside{align-self:start;position:sticky;top:12px;border-top:1px solid var(--line)
 @media (max-width:900px){aside{position:static}}
 aside p{margin:0 0 10px}.mut{color:var(--mut)}
 aside ul{padding-left:18px;margin:0 0 10px}aside li{margin-bottom:8px}
-.step{display:flex;gap:10px;align-items:baseline;margin:0 0 3px}.step u{display:block;width:9px;height:9px;border-radius:50%;flex:none;text-decoration:none;border:1px solid rgba(29,32,36,.55)}.step u.sq{border-radius:2px}
-.rail{border-left:1px solid var(--line);margin-left:4px;padding-left:12px;margin-bottom:10px}
-.fixbox{margin-top:12px;padding:12px;background:var(--panel);border-radius:4px}
-.big{font-size:34px;font-weight:700;line-height:1.1;margin:0 0 2px}
 .hidden{display:none!important}
 button.plain{border:1px solid var(--line);background:#fff;border-radius:4px;padding:4px 10px;cursor:pointer;font:13px system-ui,sans-serif;color:var(--fg)}button.plain:hover{border-color:var(--mut)}
 .below{padding-top:20px;padding-bottom:40px;border-top:1px solid var(--line);margin-top:20px}
@@ -153,6 +148,25 @@ button.plain{border:1px solid var(--line);background:#fff;border-radius:4px;padd
 .fp .n small{max-width:230px;margin-left:auto}.fp small{display:block;color:var(--mut);font-size:13px}.fp .ver{font:13px var(--mono);white-space:nowrap}.fp .dim{color:var(--mut)}
 details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 .scope{margin:24px 0 0;color:var(--mut);font-size:13px;max-width:80ch}
+.strip{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:6px;padding:8px 16px 9px;min-width:130px}
+.tile b{display:flex;gap:0;align-items:center;font-size:28px;line-height:1.15;font-weight:700;font-family:var(--mono);letter-spacing:-.02em}
+.tile b small{font-size:16px;font-weight:500;margin:0 6px;align-self:flex-end;padding-bottom:4px;color:var(--mut)}.tile b i{margin-right:8px;width:16px;height:16px;border-radius:50%;border:1px solid rgba(29,32,36,.55)}.tile span{font-size:13px;color:var(--mut)}
+.tile.fix{border-color:var(--acc);background:#eef5f3}
+.sevrows{display:grid;grid-template-columns:92px 1fr;gap:6px 8px;align-items:center;margin:0 0 10px}.sevrows .chips{margin:0}
+.sevrows>.sev{font-weight:600;align-self:start;padding-top:5px}
+.kick{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);font-weight:650;margin:14px 0 6px}
+.plist{list-style:none;padding:0!important;margin:0 0 4px}.plist li{margin:0 0 4px!important}
+.plist button{display:flex;width:100%;gap:8px;align-items:center;background:none;border:0;padding:2px 0;cursor:pointer;font:13px var(--mono);color:var(--fg);text-align:left}
+.plist button:hover{text-decoration:underline}.plist u{width:11px;height:11px;border-radius:2px;background:var(--acc);flex:none}
+.hop{margin-left:auto;font:12px system-ui,sans-serif;color:var(--mut);border:1px solid var(--line);border-radius:10px;padding:0 8px;background:#fff}
+.chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px 0;list-style:none;padding:0!important;margin:2px 0 10px}
+.chain li{font:12px var(--mono);border:1px solid var(--line);border-left:4px solid var(--neu);background:#fff;border-radius:3px;padding:2px 6px;margin:0!important}
+.chain li+li{margin-left:24px!important;position:relative}.chain li+li::before{content:'\2192'/'';position:absolute;left:-19px;color:var(--mut);font:13px system-ui}
+.fixline{background:#eef5f3;border-left:4px solid var(--acc);padding:8px 10px;font-weight:600;border-radius:3px;margin:12px 0 0}.fixline small{display:block;font-weight:400;color:var(--mut);margin-top:2px}
+.advs{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:start}.advs div{display:flex;flex-wrap:wrap;gap:4px}
+.advs a{font:12px var(--mono);color:var(--acc);border:1px solid var(--line);background:#fff;border-radius:3px;padding:1px 5px;text-decoration:none}.advs a:hover{border-color:var(--acc);text-decoration:underline}
+.node text.hov{display:none}.node:hover text.hov,.node:focus text.hov,.node.sel text.hov{display:inline}
 .rip{opacity:0;transition:opacity .45s}.rip.in{opacity:1}.edge.rip.in{opacity:.8}.pulse{fill:none;stroke:var(--acc);stroke-width:1.5}
 @media (prefers-reduced-motion:reduce){.rip{transition:none}}
 </style></head><body>
@@ -160,26 +174,24 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 <div class="tabs"><div class="wrap" role="tablist" aria-label="Views"><button id="t1" role="tab" aria-selected="true" aria-controls="v1">Blast radius</button><button id="t2" role="tab" aria-selected="false" aria-controls="v2" tabindex="-1">All chains</button><button id="t3" role="tab" aria-selected="false" aria-controls="v3" tabindex="-1">Incident drill</button></div></div>
 <main class="wrap"><div>
 <section id="v1" role="tabpanel" aria-labelledby="t1"><h2>Which of your projects does this package reach?</h2>
-<p class="lede">Pick a package with a known flaw. It sits in the middle. Each line is a chain of dependencies running out to your projects at the edge.</p>
-<p class="answer" id="a1"></p>
-<div class="chips" id="chips" role="group" aria-label="Packages with known flaws"></div>
+<div class="strip" id="a1" aria-live="polite"></div>
+<div class="sevrows" id="chips" role="group" aria-label="Packages with known flaws, by worst severity"></div>
 <div class="gwrap"><svg id="g" role="img" aria-label="Blast radius graph: the vulnerable package in the middle, dependency chains running out to your projects"></svg></div></section>
 <section id="v2" role="tabpanel" aria-labelledby="t2" class="hidden"><h2>Every chain, side by side</h2>
-<p class="lede" id="cols-note"></p>
-<p class="lede">Your projects on the left, the packages they install directly next, then the packages further down. Click a name to see only its chains.</p>
+<p class="lede">Project &rarr; installed directly &rarr; further down. Click a name to keep only its chains.<span id="cols-note"></span></p>
 <div class="gwrap"><svg id="g2" role="img" aria-label="All chains from projects to packages with known flaws, in columns"></svg></div></section>
 <section id="v3" role="tabpanel" aria-labelledby="t3" class="hidden"><h2>If this package were compromised tomorrow, who is affected?</h2>
-<p class="lede">No known flaw is needed. These are the __NDRILL__ packages that most projects reach. For any other package run <code>blast drill PACKAGE</code>.__DRILLSCOPE__</p>
-<p class="answer" id="a3"></p>
+<p class="lede">No known flaw needed: the __NDRILL__ most widely reached packages. Any other: <code>blast drill PACKAGE</code>.__DRILLSCOPE__</p>
+<div class="strip" id="a3" aria-live="polite"></div>
 <div class="chips" id="chips3" role="group" aria-label="Packages to drill"></div><p style="margin:0 0 8px"><button class="plain" id="replay">Replay the spread</button></p>
 <div class="gwrap"><svg id="g3" role="img" aria-label="Incident drill: a package in the middle, the damage spreading out step by step to every project that reaches it"></svg></div></section>
 <div class="legend" id="legend" aria-label="Legend">
-<span data-for="12"><span class="sev"><i style="background:var(--LOW)"></i>Low</span><span class="sev"><i style="background:var(--MODERATE)"></i>Moderate</span><span class="sev"><i style="background:var(--HIGH)"></i>High</span><span class="sev"><i style="background:var(--CRITICAL)"></i>Critical</span> worst known flaw</span>
-<span><i class="sw sq"></i> one of your projects</span>
-<span data-for="12"><i class="sw" style="background:var(--neu)"></i> a package on the way</span>
-<span data-for="3"><i class="sw ink"></i> the package assumed compromised</span>
-<span data-for="13">dotted rings: steps away from the package</span></div></div>
-<aside aria-live="polite"><h3 id="dt">Chain and upgrade path</h3><div id="detail">Click a project or a package in the picture.</div></aside></main>
+<span data-for="12"><span class="sev"><i style="background:var(--LOW)"></i>Low</span><span class="sev"><i style="background:var(--MODERATE)"></i>Moderate</span><span class="sev"><i style="background:var(--HIGH)"></i>High</span><span class="sev"><i style="background:var(--CRITICAL)"></i>Critical</span></span>
+<span><i class="sw sq"></i> project</span>
+<span data-for="12"><i class="sw" style="background:var(--neu)"></i> no known flaw</span>
+<span data-for="3"><i class="sw ink"></i> compromised</span>
+<span data-for="13">rings: steps from the centre</span></div></div>
+<aside aria-live="polite"><h3 id="dt">Chain and upgrade path</h3><div id="detail">Click a name in the picture.</div></aside></main>
 <div class="wrap below"><h2>Which upgrades fix the most?</h2>
 <p class="lede">Work down the list. Each row could clear what the rows above it leave open, judged by the loaded advisories.</p><div id="plan"></div>
 <details><summary>The query behind the first picture</summary><pre>__CYPHER__</pre></details>
@@ -195,6 +207,10 @@ const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.set
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const plural=(n,a,b)=>n===1?a:b;
 const H=new URLSearchParams(location.hash.slice(1));
+/* schematic pieces: a big-number tile, a chain drawn as boxes and arrows, a hop count */
+const tile=(big,cap,cls,dot)=>`<div class="tile ${cls||''}"><b>${dot?`<i style="background:${dot}" aria-hidden="true"></i>`:''}${big}</b><span>${cap}</span></div>`;
+const chainHTML=(ch,last)=>`<ol class="chain" aria-label="Chain">`+ch.map((n,i)=>`<li style="border-left-color:${i===0?'var(--acc)':i===ch.length-1?last:'var(--neu)'}">${esc(i?short(n):n)}</li>`).join('')+'</ol>';
+const hops=h=>h===0?'direct':h+' '+plural(h,'hop','hops');
 /* a node is a button for keyboard users; the full name is its tooltip */
 function wire(gg,full,fn){gg.setAttribute('tabindex','0');gg.setAttribute('role','button');gg.setAttribute('aria-label',full);el('title',{},gg).textContent=full;
   gg.addEventListener('click',fn);gg.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fn()}})}
@@ -229,16 +245,16 @@ function layout(f){
   return{pos,R,Rp,ang,k};
 }
 const curve=(P,a,b)=>{const[x1,y1]=P[b],[x2,y2]=P[a],mx=(x1+x2)/2+(C-(x1+x2)/2)*.12,my=(y1+y2)/2+(C-(y1+y2)/2)*.12;return`M${x1},${y1} Q${mx},${my} ${x2},${y2}`};
-function label(gg,x,y,n,txt,full,labels){ /* names are cut to 22 characters; the full name is the tooltip */
-  const a=Math.atan2(y-C,x-C),right=Math.cos(a)>=-.05,off=n.project?15:11,s=cut(txt,22);
+function label(gg,x,y,n,txt,full,labels){ /* projects are always named; other packages only on hover, focus or selection */
+  const a=Math.atan2(y-C,x-C),right=Math.cos(a)>=-.05,off=n.project?15:11,s=n.project?cut(txt,22):txt;
   const t=el('text',{x:(right?1:-1)*off,y:4,'text-anchor':right?'start':'end',style:n.project?'font-weight:700;font-size:13px':''},gg);t.textContent=s;
-  labels.push({gg,t,x,y,right,off,dy:0,w:s.length*(n.project?7.4:6.2)+4})}
+  if(n.project)labels.push({gg,t,x,y,right,off,dy:0,w:s.length*7.4+4});else t.setAttribute('class','hov')}
 function drawFocus(i){
   cur=D.focus[i];g.innerHTML='';g.setAttribute('viewBox',`-70 0 ${VB+140} ${VB}`);
-  document.querySelectorAll('#chips .chip').forEach((c,j)=>c.setAttribute('aria-pressed',j===i));
+  document.querySelectorAll('#chips .chip').forEach(c=>c.setAttribute('aria-pressed',+c.dataset.i===i));
   const f=cur,L=layout(f),P=L.pos,wc=col(f.worst);
   for(let r=1;r<=L.k;r++){el('circle',{cx:C,cy:C,r:L.R[r],class:'ring','stroke-dasharray':'2 5'},g);
-    const t=el('text',{x:C+4,y:C-L.R[r]-3,class:'ringlbl'},g);t.textContent=r+(r===1?' step':' steps')}
+    const t=el('text',{x:C+4,y:C-L.R[r]-3,class:'ringlbl'},g);t.textContent=r}
   el('circle',{cx:C,cy:C,r:L.Rp,class:'ring'},g);
   const eg=el('g',{},g),edges=f.edges.map(([a,b])=>({a,b,e:el('path',{class:'edge',d:curve(P,a,b)},eg)}));
   const nodes={},labels=[];f.nodes.forEach(n=>{const[x,y]=P[n.id],gg=el('g',{class:'node',transform:`translate(${x},${y})`},g),s=D.nsev[n.id]||null,adv=D.nadv[n.id]||0,isC=n.ring===0;
@@ -251,8 +267,9 @@ function drawFocus(i){
     wire(gg,full,()=>pick(n.id));nodes[n.id]={n,gg}});
   spread(labels);cur._ui={edges,nodes};
   const nd=f.n_direct,np=f.n_projects;
-  a1.innerHTML=`<b>${esc(f.label)}</b> reaches <b>${np} of ${D.nproj}</b> ${plural(D.nproj,'project','projects')}`+(nd===0?', all through other packages.':nd===np?`, ${np===1?'directly':'all directly'}.`:`: ${nd} directly, ${np-nd} through other packages.`)+
-    ` Worst flaw: ${badge(f.worst)}`;
+  a1.innerHTML=tile(`${np}<small>of</small>${D.nproj}`,`${plural(D.nproj,'project','projects')} reached, `+(nd===np?'all direct':nd===0?'none direct':`${nd} direct`))+
+    tile(sevName(f.worst),'worst flaw','',col(f.worst))+
+    (f.fix_to?tile('&rarr; '+esc(f.fix_to),'fix: upgrade '+esc(f.name),'fix'):tile('none','no safe version found'));
   const first=f.nodes.find(n=>n.id===H.get('sel'))?H.get('sel'):null;
   if(first)pick(first);else summary();
 }
@@ -269,33 +286,43 @@ function spread(L){
   L.forEach(l=>{if(Math.abs(l.dy)<3)return;const sx=l.right?1:-1;l.t.setAttribute('y',4+l.dy);
     const ln=el('path',{class:'lead',d:`M${sx*5},0 L${sx*(l.off-3)},${l.dy-3}`});l.gg.insertBefore(ln,l.t)});
 }
-function setHL(pathsOn){
+function setHL(pathsOn,sel){
   const ek=new Set(),nk=new Set();pathsOn.forEach(p=>{p.forEach(n=>nk.add(n));for(let i=0;i<p.length-1;i++)ek.add(p[i]+'>'+p[i+1])});
   cur._ui.edges.forEach(x=>x.e.setAttribute('class','edge'+(ek.has(x.a+'>'+x.b)?' on':'')));
-  Object.values(cur._ui.nodes).forEach(o=>o.gg.setAttribute('class','node'+(!pathsOn.length||nk.has(o.n.id)?'':' dim')));
+  Object.values(cur._ui.nodes).forEach(o=>o.gg.setAttribute('class','node'+(!pathsOn.length||nk.has(o.n.id)?'':' dim')+(o.n.id===sel?' sel':'')));
 }
+const fixLine=f=>`<div class="fixline">${f.fix_to?`Fix: upgrade ${esc(f.name)} to ${esc(f.fix_to)}`:`No safe version found: replace or pin around ${esc(f.label)}`}`+
+  (f.reopened_by&&f.reopened_by.length?`<small>a flaw returns in lower versions: ${f.reopened_by.map(esc).join(', ')}</small>`:'')+'</div>';
+const projList=(f,ps)=>'<ul class="plist">'+ps.map(pr=>`<li><button type="button" data-p="${esc(pr)}"><u aria-hidden="true"></u>${esc(pr)}<span class="hop">${hops(f.shortest[pr].length-2)}</span></button></li>`).join('')+'</ul>';
+const OSV='https://osv.dev/vulnerability/'; /* a plain link out; nothing is fetched */
+function advHTML(f){const by={};f.advisories.forEach(a=>(by[sevName(a.severity)]=by[sevName(a.severity)]||[a.severity]).push(a));let n=0;
+  return '<div class="advs">'+Object.values(by).map(([s,...as])=>`${badge(s)}<div>`+as.map(a=>++n>24?'':`<a href="${OSV+encodeURIComponent(a.id)}" target="_blank" rel="noopener noreferrer" title="${esc(a.summary||a.id)}">${esc(a.id)}</a>`).join('')+'</div>').join('')+'</div>'+
+    (f.advisories.length>24?`<p class="mut" style="font-size:13px;margin:6px 0 0">+${f.advisories.length-24} more in <code>blast exposure</code></p>`:'')}
+function wireList(){detail.querySelectorAll('.plist button').forEach(b=>b.onclick=()=>pick(b.dataset.p))}
 function summary(){
-  setHL([]);const f=cur,na=f.advisories.length;dt.textContent='About '+f.label;
-  detail.innerHTML=`<p>${na} known ${plural(na,'flaw','flaws')} on this package. They reach your projects along ${f.total_paths} ${plural(f.total_paths,'chain','chains')}${f.paths.length<f.total_paths?` (the picture draws the shortest ${f.paths.length})`:''}.</p>
-  <p>${f.fix_to?`Upgrading to <b>${esc(f.name)} ${esc(f.fix_to)}</b> clears the loaded advisories for this package version${f.reopened_by&&f.reopened_by.length?' (a flaw returns in lower versions: '+f.reopened_by.map(esc).join(', ')+')':''}.`:'No safe version was found among the versions the advisories name. One flaw has no fix yet, or a fix brings back an older flaw.'}</p>
-  <ul>`+f.advisories.slice(0,6).map(a=>`<li>${badge(a.severity)} <code>${esc(a.id)}</code><br><span class="mut">${esc((a.summary||'').length>90?(a.summary||'').slice(0,88).replace(/\s+\S*$/,'')+'…':(a.summary||''))}</span></li>`).join('')+(na>6?`<li class="mut">and ${na-6} more</li>`:'')+'</ul><p class="mut">Click a project or a package in the picture to see one chain and a way to cut it.</p>';
+  setHL([],cur.id);const f=cur,na=f.advisories.length,ps=Object.keys(f.shortest),deep=ps.slice().sort((a,b)=>f.shortest[b].length-f.shortest[a].length)[0];dt.textContent=f.label;
+  detail.innerHTML=`<p class="kick">Projects reached &middot; ${f.total_paths} ${plural(f.total_paths,'chain','chains')}${f.paths.length<f.total_paths?`, ${f.paths.length} drawn`:''}</p>`+projList(f,ps)+
+    `<p class="kick">Shortest chain from ${esc(deep)}</p>`+chainHTML(f.shortest[deep],col(f.worst))+fixLine(f)+
+    `<p class="kick">${na} ${plural(na,'advisory','advisories')}</p>`+advHTML(f);wireList();
 }
-function steps(chain,last){return '<div class="rail">'+chain.map((n,i)=>`<div class="step"><u class="${i===0?'sq':''}" style="background:${i===0?'var(--acc)':i===chain.length-1?last:'var(--neu)'}"></u><span><code>${esc(i?short(n):n)}</code></span></div>`).join('')+'</div>'}
 function pick(id){
-  const f=cur,on=f.paths.filter(p=>p.includes(id));setHL(on);
+  const f=cur,on=f.paths.filter(p=>p.includes(id));
   if(id===f.id){summary();return}
-  const proj=on.map(p=>p[0]).filter((v,i,a)=>a.indexOf(v)===i),p0=on.slice().sort((a,b)=>a.length-b.length)[0],isP=f.projects.includes(id);
-  dt.textContent='Chain and upgrade path';
-  let h=`<p>${isP?`<b>${esc(id)}</b> reaches ${esc(f.label)}`:`<code>${esc(short(id))}</code> sits on the way from ${proj.map(esc).join(', ')}`} along ${on.length} drawn ${plural(on.length,'chain','chains')}. The shortest:</p>`+steps(p0,col(f.worst));
+  setHL(on,id);
+  const isP=id in f.shortest,p0=isP?f.shortest[id]:on.slice().sort((a,b)=>a.length-b.length)[0],proj=[...new Set(on.map(p=>p[0]))];
+  dt.textContent=isP?id:short(id);
+  let h=isP?'':`<p class="kick">On the way from</p>`+projList(f,proj);
+  h+=`<p class="kick">Shortest chain${isP?` &middot; ${hops(p0.length-2)}`:''}</p>`+chainHTML(p0,col(f.worst))+fixLine(f);
   const pr=p0[0],gates=(f.gates[pr]||[]).filter(n=>n!==f.id);
-  h+=`<div class="fixbox"><b>What to change.</b> ${f.fix_to?`Upgrade <code>${esc(f.name)}</code> to <b>${esc(f.fix_to)}</b>. That version clears the loaded advisories for it. ${f.projects.map(esc).join(', ')} each need a release their other dependencies allow.`:'No safe version turned up among the versions the advisories name. Replace the package or pin around <code>'+esc(f.label)+'</code>.'}
-  ${gates.length?`<br><span class="mut">Every chain from ${esc(pr)} runs through ${gates.map(n=>'<code>'+esc(short(n))+'</code>').join(', ')}. Upgrading one of them also cuts the chain, but only if its new release drops the vulnerable version.</span>`:''}</div>`;
-  detail.innerHTML=h;
+  if(gates.length)h+=`<p class="mut" style="font-size:13px;margin:8px 0 0">Also cuts every chain from ${esc(pr)}: a release of ${gates.map(n=>'<code>'+esc(short(n))+'</code>').join(', ')} without the flawed version.</p>`;
+  detail.innerHTML=h;wireList();
 }
-const chips=document.getElementById('chips');
-D.focus.forEach((f,i)=>{const b=document.createElement('button');b.className='chip';b.setAttribute('aria-pressed','false');b.innerHTML=`${esc(f.label)}<small>${sevName(f.worst)}</small>`;b.onclick=()=>{H.delete('sel');drawFocus(i)};chips.appendChild(b)});
+const chips=document.getElementById('chips'),SEVS=['CRITICAL','HIGH','MODERATE','LOW'],sevKey=s=>s==='MEDIUM'?'MODERATE':SEVS.includes(s)?s:'OTHER';
+[...SEVS,'OTHER'].forEach(s=>{const fs=D.focus.map((f,i)=>[f,i]).filter(([f])=>sevKey(f.worst)===s);if(!fs.length)return;
+  chips.insertAdjacentHTML('beforeend',s==='OTHER'?'<span class="sev">Other</span>':badge(s));const row=document.createElement('div');row.className='chips';chips.appendChild(row);
+  fs.forEach(([f,i])=>{const b=document.createElement('button');b.className='chip';b.dataset.i=i;b.setAttribute('aria-pressed','false');b.textContent=f.label;b.onclick=()=>{H.delete('sel');drawFocus(i)};row.appendChild(b)})});
 /* ---------- all chains (columns) ---------- */
-document.getElementById('cols-note').textContent=D.shown_paths<D.total_paths?`This page draws ${D.shown_paths} of ${D.total_paths} chains (the most severe first), to stay readable. The command line lists all of them.`:'';
+document.getElementById('cols-note').textContent=D.shown_paths<D.total_paths?` Drawn: ${D.shown_paths} of ${D.total_paths} chains, most severe first.`:'';
 (function(){const svg=document.getElementById('g2'),cols={};D.nodes.forEach(n=>{(cols[n.col]=cols[n.col]||[]).push(n)});
  if(!D.nodes.length){svg.parentNode.insertAdjacentHTML('beforeend','<p class="note">No chains to draw.</p>');svg.remove();return}
  const nc=Math.max(...Object.keys(cols).map(Number))+1,CW=230,RH=26,PAD=20,TOP=44,rows=Math.max(...Object.values(cols).map(c=>c.length));
@@ -309,14 +336,17 @@ document.getElementById('cols-note').textContent=D.shown_paths<D.total_paths?`Th
   const t=el('text',{x:16,y:4},gg);t.textContent=cut(n.label,26);wire(gg,n.label+(s?`, worst ${sevName(s)}`:''),()=>pick2(n.id));nodes[n.id]={n,gg}});
  function pick2(id){const onp=D.paths.filter(p=>p.includes(id)),inn=new Set(onp.flat()),ek=new Set();onp.forEach(p=>{for(let i=0;i<p.length-1;i++)ek.add(p[i]+'>'+p[i+1])});
   edges.forEach(x=>x.e.setAttribute('class','edge'+(ek.has(x.a+'>'+x.b)?' on':'')));Object.values(nodes).forEach(o=>o.gg.setAttribute('class','node'+(inn.has(o.n.id)?'':' dim')));
-  dt.textContent=nodes[id].n.label;detail.innerHTML=`<p>${onp.length} ${plural(onp.length,'chain runs','chains run')} through this name in the drawing${onp.length>8?' (the first eight are listed)':''}:</p><pre>`+onp.slice(0,8).map(p=>esc(p.join(' -> '))).join('\n')+'</pre>'}
+  const last=p=>col(D.nsev[p[p.length-1]]);
+  dt.textContent=nodes[id].n.label;detail.innerHTML=`<p class="kick">${onp.length} drawn ${plural(onp.length,'chain','chains')}${onp.length>8?', first 8':''}</p>`+onp.slice(0,8).map(p=>chainHTML(p,last(p))).join('')}
 })();
 const pnote=t=>`<p class="mut" style="margin:0 0 6px">${t}</p>`;
 document.getElementById('plan').innerHTML=(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} known ${plural(D.uncovered,'flaw is','flaws are')} not covered by any step.`):'')+(D.plan.length?
  `<table class="fp"><tr><th>Package</th><th>Severity</th><th>Upgrade to</th><th class="n" title="the first number is what the loaded advisories show for that package alone; the larger one depends on the new release dropping vulnerable dependencies">Could clear</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
   return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td>${badge(s.worst)}</td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to):esc(s.role==='direct dependency'?'direct dependency':'parent package')}</td><td class="n">${s.own}${s.downstream?`<small>up to ${s.own+s.downstream} if the new release drops its old dependencies</small>`:''}</td></tr>`}).join('')+'</table>'
  :(D.uncovered?'<p>The plan found no upgrade that covers '+D.uncovered+' known '+plural(D.uncovered,'flaw','flaws')+'.</p>':'<p>No known flaws found.</p>'));
-if(D.focus.length)drawFocus(Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)));else{g.innerHTML='<text x="20" y="40">No known flaws found.</text>';a1.textContent='No known flaws found.'}
+/* open on the package that reaches the most projects (the cross-project story); #focus=N overrides */
+const wide=D.focus.reduce((b,f,i)=>f.n_projects>D.focus[b].n_projects?i:b,0);
+if(D.focus.length)drawFocus(H.has('focus')?Math.max(0,Math.min(Math.floor(+H.get('focus'))||0,D.focus.length-1)):wide);else{g.innerHTML='<text x="20" y="40">No known flaws found.</text>';a1.textContent='No known flaws found.'}
 /* ---------- incident drill (ripple) ---------- */
 const g3=document.getElementById('g3');let drilled=false,timers=[],curD=0;
 function drillView(d){
@@ -352,12 +382,13 @@ function drawDrill(i){
   if(!still)for(let r=1;r<=L.k+1;r++){const rr=r<=L.k?L.R[r]:L.Rp;timers.push(setTimeout(()=>{const c=el('circle',{class:'pulse',cx:C,cy:C,r:6},g3),t0=performance.now();
     (function fr(t){const k=Math.max(0,Math.min(1,(t-t0)/step));c.setAttribute('r',6+(rr-6)*k);c.setAttribute('opacity',1-k);if(k<1)requestAnimationFrame(fr);else c.remove()})(t0)},(r-1)*step))}
   const n=d.projects.length;
-  a3.innerHTML=`<b>${n} of ${d.of}</b> ${plural(d.of,'project','projects')} would be affected if <b>${esc(short(d.id))}</b> were compromised`+(n===d.of?'':'. The others never reach it')+'.';
+  a3.innerHTML=tile(`${n}<small>of</small>${d.of}`,`${plural(d.of,'project','projects')} affected`)+tile(esc(short(d.id)),'assumed compromised','','var(--fg)')+(d.versions.length?tile(d.versions.length,plural(d.versions.length,'version','versions')+' in the graph'):'');
   chains(d,d.projects);
 }
 function chains(d,pr){
-  dt.textContent='Shortest '+(pr.length===d.projects.length?'chain from each project':'chain');
-  detail.innerHTML=`<p class="mut">Package <code>${esc(d.id)}</code>${d.versions.length?`, versions in the graph: ${d.versions.map(esc).join(', ')}`:''}.</p>`+pr.map(p=>steps(p.chain,'var(--fg)').replace(/<\/div>$/,`<div class="mut" style="font-size:13px">${p.hops===0?'direct dependency':p.hops+' '+plural(p.hops,'step','steps')+' down'}</div></div>`)).join('');
+  dt.textContent=short(d.id);
+  detail.innerHTML=(d.versions.length?`<p class="kick">Versions</p><p style="font:13px var(--mono)">${d.versions.map(esc).join(', ')}</p>`:'')+
+    `<p class="kick">Shortest ${plural(pr.length,'chain','chain per project')}</p>`+pr.map(p=>`<p style="margin:0 0 2px"><span class="hop" style="margin:0">${hops(p.hops)}</span></p>`+chainHTML(p.chain,'var(--fg)')).join('');
 }
 D.drills.forEach((d,i)=>{const b=document.createElement('button');b.className='chip';b.setAttribute('aria-pressed','false');b.innerHTML=`${esc(short(d.id))}<small>${d.projects.length} of ${d.of}</small>`;b.onclick=()=>drawDrill(i);chips3.appendChild(b)});
 replay.onclick=()=>drawDrill(curD);

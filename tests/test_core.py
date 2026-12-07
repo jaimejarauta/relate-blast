@@ -234,6 +234,7 @@ def test_focus_data_rings_and_gates(tiny):
     # two chains (via a>b and via d): only the vulnerable package is on both
     assert f["gates"]["app"] == ["npm:c@1.1.0"]
     assert ("npm:b@1.0.0", "npm:c@1.1.0") in [tuple(e) for e in f["edges"]]
+    assert f["shortest"] == {"app": ["app", "npm:d@2.0.0", "npm:c@1.1.0"]}  # the side panel's chain and hop count
 
 
 def test_viewer_is_offline_and_embeds_data(tiny):
@@ -242,7 +243,7 @@ def test_viewer_is_offline_and_embeds_data(tiny):
     from relate_blast import viz
 
     html = viz.build(tiny)
-    assert not re.search(r"<script[^>]+src=|<link[^>]+href=|https?://(?!www\.w3\.org)", html)
+    assert not re.search(r"<script[^>]+src=|<link[^>]+href=|https?://(?!www\.w3\.org|osv\.dev/vulnerability/)", html)  # advisory IDs link out; nothing is loaded
     assert "Blast radius" in html and "GHSA-test-0001" in html and "MATCH path" in html
 
 
