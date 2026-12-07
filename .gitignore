@@ -8,3 +8,13 @@ __pycache__/
 .env.*
 *.rl
 !data/blast.rl
+
+# internal notes and old video builders (kept locally)
+/RULES.md
+/OWNER_STEPS.md
+/docs/video/PITCH_NOTES.md
+/tools/make_video.py
+/tools/make_video_v[2-9].py
+/tools/narration_v[2-9].py
+/tools/video_v*.html
+/docs/shots/before-*.png
