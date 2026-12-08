@@ -10,7 +10,7 @@
 
 **Try it out links:** GitHub repo (public, topic `relate`): https://github.com/jaimejarauta/relate-blast. Demo video: https://youtu.be/iGBpko4YfHo. Live viewer (no install): https://jaimejarauta.github.io/relate-blast/blast-demo.html.
 
-## Project description (paste)
+## Project description (paste into "About the project"; the ### headings are Devpost's suggested template, not separate fields)
 
 Say a library like `debug` is compromised tomorrow. (It happened in September 2025: attackers published malicious versions of `debug`, one of the most downloaded JavaScript libraries.) Which of your projects use it, even if none installs it directly? `blast drill npm:debug` answers in one command, before any advisory exists.
 
@@ -43,14 +43,10 @@ Blast knows only the advisories it has loaded, and it matches by version, not by
 - **Getting the links right.** npm nests packages inside packages, and uv can install several versions of the same package. Both had to become correct "depends on" links.
 - **Keeping the upgrade plan honest.** An upgrade only counts if it is on every path to the unsafe version. Problems with no released fix are listed separately. Each suggested version is checked again, because a different advisory can make it unsafe too.
 
-### Accomplishments
-Five demo projects built from real lockfiles, a real advisory snapshot, a test suite, a command that rebuilds the committed store, and an MCP server ready for agents.
-
-### What we learned
-An embedded graph removes the usual friction. The whole analysis is one file that you can commit, diff in CI and hand to an agent.
-
-### What's next
-npm workspaces, matching by reachability, SBOM (CycloneDX) import, and a GitHub Action around `blast diff --fail-on-new`.
+### What we are proud of, what we learned, and what's next
+- **Proud of:** it runs on real data. Five demo projects built from real lockfiles, a real advisory snapshot, a test suite, one command that rebuilds the stored graph, and an MCP server that AI assistants can call.
+- **Learned:** a graph database that lives in one file removes most of the usual setup. The whole analysis is a file you can commit, compare in your automatic checks, and hand to an AI assistant.
+- **Next:** support for npm workspaces, checking whether your code actually calls the unsafe function, importing SBOM files (standard lists of a project's components), and a ready-made GitHub check around `blast diff --fail-on-new`.
 
 ## Relate capabilities / third-party / AI tools statement (required)
 - Relate (Apache-2.0) capabilities: the embedded Python binding (`relate-db` 1.5.0, the version we tested; `>=1.5.0,<2`), a single-file store, Relate's Cypher engine (variable-length paths, a Cypher 25 `SHORTEST` quantified path pattern, `UNWIND`/`MERGE`, indexes) and its read-only open. Blast does not use Relate's own MCP server. It ships its own, built for dependency questions.
