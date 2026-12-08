@@ -178,9 +178,11 @@ def cmd_diff(a, store):
     gap = gate.uncovered(store, new_lock, asked)
     if gap and a.sync:  # ask osv.dev about the candidate's versions too, then compare again
         triples = [(new_lock.ecosystem, *new_lock.packages[i]) for i in gap]
-        recs = advisories.dedupe(recs + advisories.fetch_osv(triples))
-        # keep the answer: the agent gate reads the same store, so it now sees these versions as checked
-        advisories.load_records(store, recs, sorted(advisories.queried(store) | {advisories.queried_id(*t) for t in triples}))
+        fetched = advisories.fetch_osv(triples)
+        recs = advisories.dedupe(recs + fetched)
+        # keep the answer: the agent gate reads the same store, so it now sees these versions as checked.
+        # add=True merges into the feed as stored at write time, so a concurrent refresh is not overwritten
+        advisories.load_records(store, fetched, [advisories.queried_id(*t) for t in triples], add=True)
         old, new_lock, new, gone, steady = gate.compare(recs, a.old, a.new, a.python, a.platform)
         gap = []
     axis = gate.open_axis_change(old, new_lock)

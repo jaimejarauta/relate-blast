@@ -124,7 +124,12 @@ def queried_id(eco: str, name: str, version: str) -> str:
 
 def queried(store: Store) -> set[str]:
     """Versions OSV was asked about when the loaded feed was built (see ``queried_id``)."""
-    rows = store.run("MATCH (f:Feed) RETURN f.queried AS q")
+    with store.session() as db:
+        return _queried(db)
+
+
+def _queried(db) -> set[str]:
+    rows = list(db.execute("MATCH (f:Feed) RETURN f.queried AS q"))
     return {queried_id(e, *rest.rsplit("@", 1)) for e, rest in (q.split(":", 1) for q in rows[0]["q"] or [])} if rows else set()
 
 
@@ -133,12 +138,22 @@ def has_feed(store: Store) -> bool:
     return bool(store.run("MATCH (f:Feed) RETURN f.queried AS q"))
 
 
-def load_records(store: Store, records: list[dict], queried: list[str] | None = None) -> int:
+def load_records(store: Store, records: list[dict], queried: list[str] | None = None, add: bool = False) -> int:
     """Swap in the advisories, recompute AFFECTS edges and record which versions the feed was queried for.
 
     One write session. Returns the number of AFFECTS edges. A feed that does not say what it was queried for
-    covers no version: the gate then calls every candidate version unchecked.
+    covers no version: the gate then calls every candidate version unchecked. With ``add`` the records and
+    versions join the feed as stored now, read under the same write lock, so a concurrent refresh cannot
+    leave a version marked checked without its advisories.
     """
+    with store.session(write=True) as db:
+        if add:
+            records = dedupe(_export(db) + list(records))
+            queried = sorted(_queried(db) | set(queried or []))
+        return _swap(db, records, queried)
+
+
+def _swap(db, records: list[dict], queried: list[str] | None) -> int:
     merged: dict[str, dict] = {}
     for r in records:  # validate and normalise BEFORE touching the existing feed (writes autocommit)
         _check(r)
@@ -154,21 +169,20 @@ def load_records(store: Store, records: list[dict], queried: list[str] | None = 
             m["severity"] = r["severity"]
     rows = [{**m, "aliases": sorted(m["aliases"]), "versions": json.dumps(sorted(m["versions"])), "ranges": json.dumps(m["ranges"])}
             for m in merged.values()]
-    with store.session(write=True) as db:
-        # every version comparison runs here, before the first write: a record that cannot be compared raises with the old feed intact
-        edges = _edges(rows, list(db.execute(_PKGS)))
-        with transaction(db):  # the swap is one transaction: a failed write rolls back to the old feed
-            db.execute("MATCH (a:Advisory) DETACH DELETE a")
-            db.execute("MATCH (f:Feed) DETACH DELETE f")
-            db.execute("CREATE (f:Feed {queried: $q})", {"q": sorted(set(queried or []))})
-            for i in range(0, len(rows), 200):
-                db.execute(
-                    "UNWIND $rows AS r MERGE (a:Advisory {key: r.key}) "
-                    "SET a.id = r.id, a.severity = r.severity, a.summary = r.summary, a.aliases = r.aliases, "
-                    "a.ecosystem = r.eco, a.package = r.pkg, a.ranges = r.ranges, a.versions = r.versions",
-                    {"rows": rows[i : i + 200]},
-                )
-            return _write_edges(db, edges)
+    # every version comparison runs here, before the first write: a record that cannot be compared raises with the old feed intact
+    edges = _edges(rows, list(db.execute(_PKGS)))
+    with transaction(db):  # the swap is one transaction: a failed write rolls back to the old feed
+        db.execute("MATCH (a:Advisory) DETACH DELETE a")
+        db.execute("MATCH (f:Feed) DETACH DELETE f")
+        db.execute("CREATE (f:Feed {queried: $q})", {"q": sorted(set(queried or []))})
+        for i in range(0, len(rows), 200):
+            db.execute(
+                "UNWIND $rows AS r MERGE (a:Advisory {key: r.key}) "
+                "SET a.id = r.id, a.severity = r.severity, a.summary = r.summary, a.aliases = r.aliases, "
+                "a.ecosystem = r.eco, a.package = r.pkg, a.ranges = r.ranges, a.versions = r.versions",
+                {"rows": rows[i : i + 200]},
+            )
+        return _write_edges(db, edges)
 
 
 def link(store: Store) -> int:
@@ -218,10 +232,15 @@ def load_file(store: Store, path: str) -> int:
 
 
 def export_records(store: Store) -> list[dict]:
-    rows = store.run(
+    with store.session() as db:
+        return _export(db)
+
+
+def _export(db) -> list[dict]:
+    rows = list(db.execute(
         "MATCH (a:Advisory) RETURN a.id AS id, a.aliases AS aliases, a.ecosystem AS ecosystem, "
         "a.package AS package, a.severity AS severity, a.summary AS summary, a.ranges AS ranges, a.versions AS versions ORDER BY id"
-    )
+    ))
     for r in rows:
         r["ranges"] = json.loads(r["ranges"])
         r["versions"] = json.loads(r["versions"])

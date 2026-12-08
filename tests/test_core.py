@@ -2078,3 +2078,15 @@ def test_normalize_skips_per_package_rustsec_notice():
          "database_specific": {"informational": "unmaintained"},
          "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}]}]}]}
     assert normalize(v) == []
+
+
+def test_sync_add_merges_into_the_feed_stored_at_write_time(tiny):
+    """diff --sync must not drop advisories a concurrent refresh loaded after diff read the feed."""
+    adv = lambda i, pkg: {"id": i, "aliases": [], "ecosystem": "npm", "package": pkg, "severity": "HIGH", "summary": "",
+                          "ranges": [{"introduced": "0", "fixed": "9.0.0"}], "versions": []}
+    advisories.load_records(tiny, [], [])
+    stale = advisories.export_records(tiny)  # what diff read before the refresh
+    advisories.load_records(tiny, [adv("REFRESHED", "c")], ["npm:c@1.1.0"])  # the concurrent refresh
+    advisories.load_records(tiny, stale + [adv("SYNCED", "e")], ["npm:e@1.0.0"], add=True)
+    assert {r["id"] for r in advisories.export_records(tiny)} == {"REFRESHED", "SYNCED"}
+    assert {"npm:c@1.1.0", "npm:e@1.0.0"} <= advisories.queried(tiny)

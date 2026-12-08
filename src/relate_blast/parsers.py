@@ -256,7 +256,7 @@ def parse_poetry(path: str, project: str) -> Lock:
             ex = re.match(r"[^\[;]*\[([^\]]*)\]", d)  # requested extras pull in more packages
             _root_group(lock, re.split(r"[ <>=!~;\[(]", d, 1)[0], grp + (f"[{','.join(sorted(x.strip() for x in ex.group(1).split(',')))}]" if ex else ""))
             if ";" in d:
-                _poetry_marker(lock, f"root -> {_norm(re.split(r'[ <>=!~;\[(]', d, 1)[0])}", d)
+                _poetry_marker(lock, "root -> " + _norm(re.split(r"[ <>=!~;\[(]", d, 1)[0]), d)
         poet = py.get("tool", {}).get("poetry", {})
         names |= {_norm(n) for n in poet.get("dependencies", {}) if n.lower() != "python"}
         for n, spec in poet.get("dependencies", {}).items():
