@@ -32,9 +32,9 @@ Three words first:
 Blast puts the lockfiles of all your projects into one graph and links it to the advisories. The demo uses five projects built from real lockfiles.
 
 1. **A package turns out to be unsafe. Which of my projects use it?**
-   - Command: `blast drill npm:braces`
-   - Demo answer: 3 of 5 projects use `braces`, none of them directly.
-   - It also shows the chain, for example `webshop -> mocha -> chokidar -> braces`.
+   - Command: `blast drill npm:debug`, for a library like `debug` (in September 2025 attackers published malicious versions of it).
+   - Demo answer: 3 of 5 projects use `debug`, none of them directly.
+   - It also shows the chain, for example `webshop -> express -> debug`.
    - With this, you see at once every project an unsafe package reaches, even when no project installs it directly.
 2. **Which upgrades remove the most security problems?**
    - Command: `blast fix`
@@ -77,7 +77,7 @@ You need Python 3.11 or newer. We tested with Python 3.12, `relate-db` 1.5.0 and
 git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast   # run everything below from this directory
 uv sync --frozen && . .venv/bin/activate    # locked install; the activation line is for macOS/Linux
 # without uv: python3 -m venv .venv && . .venv/bin/activate && pip install -e .
-blast drill npm:braces                 # 1. 3 of 5 projects reach braces, none directly
+blast drill npm:debug                  # 1. 3 of 5 projects use debug, none directly
 blast fix --limit 4                    # 2. the first four upgrade steps; express and lodash each help several projects
 blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # 3. introduced: 36, resolved: 23
 blast viz -o blast.html && open blast.html     # the interactive graph (xdg-open on Linux)

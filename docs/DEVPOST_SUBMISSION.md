@@ -2,7 +2,7 @@
 
 **Project title:** Blast
 
-**Tagline (short):** See which of your projects use a package with a known security problem.
+**Tagline (short):** See which of your projects use a package with a known security problem, mapped as one Neo4j graph with Relate.
 
 **Challenge / category:** none (open-ended; "Context, connected")
 
@@ -12,19 +12,17 @@
 
 ## Project description (paste)
 
-Say `braces` is compromised tomorrow. Which of your projects does it reach, and through what? `blast drill npm:braces` answers in one command, before any advisory exists.
-
-The demo video shows the three questions on five demo projects, then how to run Blast.
+Say a library like `debug` is compromised tomorrow. (It happened in September 2025: attackers published malicious versions of `debug`, one of the most downloaded JavaScript libraries.) Which of your projects use it, even if none installs it directly? `blast drill npm:debug` answers in one command, before any advisory exists.
 
 ### Inspiration
 If you keep several projects, the useful security questions cover all of them. Which of my projects does this flaw reach? Which upgrade would help most? Will this lockfile change make things worse? These are questions about connections, so a graph database fits. Relate runs inside the application as a single file, with no server and no signup.
 
 ### What it does
-In the demo, with `blast drill npm:braces`, three of the five projects reach it, all two hops below a direct dependency, and Blast prints the shortest chain for each.
+In the demo, `blast drill npm:debug` shows that three of the five projects use it, none directly. Blast prints the chain for each, for example `webshop -> express -> debug`.
 
 To do that, Blast loads the lockfiles you have (npm, uv, Poetry, pinned `requirements.txt` and Cargo) into one local graph, joined with public advisory data from OSV. A lockfile pins every package version a project installs. We call one advisory that reaches one project through one package version an exposure.
 
-Blast needs no SBOMs and no server, and it answers questions across all your projects at once. Scanners such as `npm audit`, `pip-audit` and Dependabot work one project at a time. Blast does not find more flaws than they do: its advisory data overlaps with theirs and it matches by package version.
+Tools such as `npm audit`, `pip-audit` and Dependabot check one project at a time. Blast uses the same kind of public data, but looks at all your projects together. That is what lets it show which problems your projects share, and which single upgrade helps several of them at once. It needs no server and no extra setup.
 
 - **Which upgrades matter most?** `blast fix` suggests the upgrades that could clear the most serious problems first. In the demo, four steps could clear about two thirds of all exposures. It also uses the other projects as evidence: `legacy-build` already runs `express@4.22.3` with no advisory matches under it in the loaded snapshot, so the plan says so next to the express step. `--prod-only` leaves out what only dev tools pull in. Blast cannot check that a new release drops a vulnerable dependency, or that a project can install it, and says so.
 - **Does a lockfile change make things worse?** `blast diff` compares a candidate lockfile with the current one. The demo candidate removes 23 findings and adds 36, most of them in `axios`. With `--fail-on-new` a confirmed new finding exits 1 and an incomplete check exits 2, with the new finding taking precedence, so CI can block the change. Without the flag it exits 0. When it cannot check everything, such as versions the advisory feed never covered, it says "inconclusive" instead of passing.
@@ -35,10 +33,15 @@ The command line also answers which projects share a vulnerable package (`blast 
 Blast knows only the advisories it has loaded, and it matches by version, not by whether your code calls the vulnerable function. Its upgrade targets are advisory-reported versions, re-checked against every loaded advisory for that package.
 
 ### How we built it with Relate
-The graph lives in one Relate file, `data/blast.rl`, committed to the repository. Exposure, sharing and the upgrade plan start from Cypher paths that walk backwards from an advisory, so the search begins at a few nodes rather than the whole graph. `blast why` starts from the named package. The drill uses Cypher 25's `SHORTEST 1` path pattern, so Relate returns one shortest chain per project without listing every parallel path. Each dependency edge records its project, so one project's `node_modules` tree cannot leak into another. No language model, API key or server is needed, so judges can run everything offline.
+- **One file.** The whole graph lives in one Relate file, `data/blast.rl`, committed to the repo. Judges can run everything offline, with no server, no API key and no language model.
+- **A graph of who depends on whom.** Projects point to the packages they use, packages point to the packages they need, and each advisory points to the versions it affects.
+- **Projects stay separate.** Every "depends on" link records which project it belongs to, so one project's packages never mix with another's.
+- **Questions as graph paths.** Blast asks Relate in Cypher, Neo4j's query language. To find who is affected, it starts at the advisory and follows the links back to the projects. This starts from a few nodes instead of searching the whole graph.
+- **Shortest chain per project.** The drill uses Cypher 25's `SHORTEST 1` pattern, so Relate returns one short chain per project instead of every possible path.
 
 ### Challenges
-Turning npm's nested `node_modules` and uv's multi-version packages into correct dependency edges. Keeping the upgrade plan honest: a package counts only if it sits on every path to the vulnerable version, exposures with no released fix are listed separately, and a suggested version is re-checked because another advisory can reopen it.
+- **Getting the links right.** npm nests packages inside packages, and uv can install several versions of the same package. Both had to become correct "depends on" links.
+- **Keeping the upgrade plan honest.** An upgrade only counts if it is on every path to the unsafe version. Problems with no released fix are listed separately. Each suggested version is checked again, because a different advisory can make it unsafe too.
 
 ### Accomplishments
 Five demo projects built from real lockfiles, a real advisory snapshot, a test suite, a command that rebuilds the committed store, and an MCP server ready for agents.
@@ -63,7 +66,7 @@ Run these from a fresh clone. The comments show what you should see.
 git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast
 uv sync --frozen && . .venv/bin/activate   # locked install for macOS/Linux; tested with Python 3.12, relate-db 1.5.0, mcp 1.30.0
 # without uv: python3 -m venv .venv && . .venv/bin/activate && pip install -e .
-blast drill npm:braces          # three of the five projects reach it, none directly
+blast drill npm:debug           # three of the five projects use it, none directly
 blast shared                    # the vulnerable versions that several projects share
 blast fix --limit 4             # the first upgrade steps; they could clear most exposures if the new releases drop the vulnerable dependencies
 blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # what the candidate lockfile adds and removes
