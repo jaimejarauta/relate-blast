@@ -2173,6 +2173,12 @@ _UV_HEAD = 'version = 1\n[[package]]\nname = "app"\nversion = "0.1"\nsource = { 
     ("Cargo.lock", _CARGO_OK, _CARGO_OK.replace('dependencies = ["smallvec"]', 'dependencies = "smallvec"'), "not a valid Cargo.lock"),
     ("Cargo.lock", _CARGO_OK, _CARGO_OK.replace('version = "1.0.0"\n', ''), "not a valid Cargo.lock"),
     ("poetry.lock", '[[package]]\nname = "pillow"\nversion = "9.5.0"\n' + _POETRY_META, '[[package]]\nname = "six"\nversion = "1.0"\n', "not a valid poetry.lock"),
+    ("package-lock.json", _NPM_OK, json.dumps({"lockfileVersion": 3, "packages": {"": {"dependencies": {"lodash": "4.17.15"}}}}), "incomplete lockfile"),
+    ("package-lock.json", _NPM_OK, json.dumps({"lockfileVersion": 3, "packages": {"": {"dependencies": {"a": "1"}}, "node_modules/a": {"version": "1.0.0", "dependencies": {"lodash": "4"}}}}), "incomplete lockfile"),
+    ("uv.lock", _UV_HEAD + _PIL, _UV_HEAD, "incomplete lockfile"),
+    ("Cargo.lock", _CARGO_OK, _CARGO_OK.split("[[package]]\nname = \"smallvec\"")[0], "incomplete lockfile"),
+    ("poetry.lock", '[[package]]\nname = "pillow"\nversion = "9.5.0"\n' + _POETRY_META,
+     '[[package]]\nname = "six"\nversion = "1.0"\n[package.dependencies]\npillow = "*"\n' + _POETRY_META, "incomplete lockfile"),
     ("requirements.txt", "pillow==9.5.0\n", "six==1.0\n--frobnicate\n", "not checked"),
     ("requirements.txt", "pillow==9.5.0\n", "six==1.0\npillow>=10\n", "not checked"),
     ("requirements.txt", "pillow==9.5.0\n", "six==1.0\n-r missing.txt\n", "cannot read"),
@@ -2204,3 +2210,32 @@ def test_requirements_options_that_only_pick_an_index_are_read(tmp_path):
     p.write_text("--index-url https://x/simple\n--extra-index-url=https://y\n--pre\n-c c.txt\nsix==1.0\n--frobnicate\n-e ./local\n")
     (tmp_path / "c.txt").write_text("")
     assert parse_lockfile(str(p)).skipped == ["--frobnicate", "-e ./local"]
+
+
+def test_optional_dependencies_may_be_missing_from_a_lockfile(tmp_path):
+    """npm leaves out optional deps for other platforms and peers under --legacy-peer-deps; Poetry leaves out extras-only deps."""
+    npm = _write_json(tmp_path, "npm", "package-lock.json", {"lockfileVersion": 3, "packages": {
+        "": {"dependencies": {"a": "1"}, "optionalDependencies": {"fsevents": "2"}},
+        "node_modules/a": {"version": "1.0.0", "peerDependencies": {"react": "18"}, "optionalDependencies": {"esbuild-win32": "1"}}}})
+    assert set(parse_lockfile(npm).packages) == {"npm:a@1.0.0"}
+    (tmp_path / "poetry.lock").write_text('[[package]]\nname = "six"\nversion = "1.0"\n[package.dependencies]\n'
+                                          'pillow = {version = "*", optional = true}\nfoo = {version = "*", markers = "python_version < \'3\'"}\n' + _POETRY_META)
+    assert set(parse_lockfile(str(tmp_path / "poetry.lock")).packages) == {"PyPI:six@1.0"}
+
+
+def test_gate_is_inconclusive_when_the_baseline_cannot_be_decoded(tmp_path):
+    """Hashing the baseline reads its -c file as text: an undecodable one is inconclusive, not a crash."""
+    from relate_blast import gate
+    db = str(tmp_path / "feed.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-pil", "aliases": [], "ecosystem": "PyPI", "package": "pillow", "severity": "HIGH",
+                                         "summary": "bad", "ranges": [{"introduced": "0", "fixed": "10"}], "versions": []}], ["PyPI:pillow@9.5.0"])
+    (tmp_path / "old").mkdir()
+    (tmp_path / "old" / "requirements.txt").write_text("-c c.txt\npillow==9.5.0\n")
+    (tmp_path / "old" / "c.txt").write_text("")
+    (tmp_path / "new").mkdir()
+    (tmp_path / "new" / "requirements.txt").write_text("pillow==10.0.0\n")
+    s = Store(db)
+    ingest.scan_paths(s, [str(tmp_path / "old")], project="app")
+    (tmp_path / "old" / "c.txt").write_bytes(b"\xff\xfe\x00")
+    v = gate.lockfile_verdict(s, "app", str(tmp_path / "new" / "requirements.txt"))
+    assert v["verdict"] == "inconclusive" and "could not be read" in v["reason"]

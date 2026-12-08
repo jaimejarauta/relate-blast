@@ -46,6 +46,11 @@ def _norm(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def _missing(path: str, dep: str, who: str) -> None:
+    """A declared dependency with no entry: the lockfile is incomplete, so a diff must not read it as removed."""
+    raise ValueError(f"{path}: incomplete lockfile, {who} declares {dep} but the file has no entry for it")
+
+
 def _add(lock: Lock, name: str, version: str) -> str:
     i = pid(lock.ecosystem, name, version)
     lock.packages[i] = (name, version)
@@ -121,6 +126,9 @@ def parse_npm(path: str, project: str) -> Lock:
         for d in list(deps) + list(devs):
             tgt = resolve(key, d)
             if not tgt:
+                # optional and peer dependencies may be absent (another platform, --legacy-peer-deps); a linked workspace member has no version
+                if d not in meta.get("optionalDependencies", {}) and d not in meta.get("peerDependencies", {}) and not _npm_link(pk, key, d):
+                    _missing(path, d, key or "the root package")
                 continue
             if key == "":
                 lock.direct[tgt] = d in devs and d not in deps
@@ -130,6 +138,15 @@ def parse_npm(path: str, project: str) -> Lock:
             else:
                 lock.edges.add((ids[key], tgt))
     return lock
+
+
+def _npm_link(pk: dict, frm: str, dep: str) -> bool:
+    while True:
+        if pk.get(f"{frm}/node_modules/{dep}" if frm else f"node_modules/{dep}", {}).get("link"):
+            return True
+        if not frm:
+            return False
+        frm = frm[:frm.rfind("/node_modules/")] if "/node_modules/" in frm else ""
 
 
 def _versions_by_name(lock: Lock) -> dict[str, list[str]]:
@@ -155,11 +172,14 @@ def parse_uv(path: str, project: str) -> Lock:
         if "version" in p:
             _add(lock, p["name"], p["version"])
     by = _versions_by_name(lock)
+    local = {_norm(p["name"]) for p in data.get("package", []) if "version" not in p or p in roots}  # workspace members and path packages
 
-    def targets(dep: dict) -> list[str]:
+    def targets(dep: dict, who: str = "the project") -> list[str]:
         cands = by.get(_norm(dep["name"]), [])
         if "version" in dep:
-            cands = [c for c in cands if lock.packages[c][1] == dep["version"]] or cands
+            cands = [c for c in cands if lock.packages[c][1] == dep["version"]]
+        if not cands and _norm(dep["name"]) not in local:
+            _missing(path, dep["name"] + (f" {dep['version']}" if "version" in dep else ""), who)
         return cands
 
     for p in data.get("package", []):
@@ -171,7 +191,7 @@ def parse_uv(path: str, project: str) -> Lock:
             for d in g:
                 if d.get("marker"):  # a branch for one platform or Python; the graph below merges all branches
                     lock.axis_markers.add((me, d["name"], " ".join(d["marker"].split()), d.get("version", "")))
-                for t in targets(d):
+                for t in targets(d, f"{p['name']} {p['version']}"):
                     lock.edges.add((me, t))
     for r in roots:
         for d in r.get("dependencies", []):
@@ -227,6 +247,13 @@ def _poetry_marker(lock: Lock, where: str, spec) -> None:
             lock.axis_markers.add((where, " ".join(s.split(";", 1)[1].split()), ""))
 
 
+def _poetry_required(spec) -> bool:
+    """Poetry leaves out optional (extras-only) dependencies and branches for Pythons or platforms outside the project's range."""
+    if isinstance(spec, dict):
+        return not (spec.get("optional") or any(k in spec for k in ("markers", "platform", "python")))
+    return isinstance(spec, str) and ";" not in spec
+
+
 def parse_poetry(path: str, project: str) -> Lock:
     data = tomllib.load(open(path, "rb"))
     lock = Lock(project, "PyPI", path)
@@ -239,10 +266,13 @@ def parse_poetry(path: str, project: str) -> Lock:
             lock.axis_markers.add((f"package {me}", json.dumps(p["markers"], sort_keys=True), ""))
         for d, spec in p.get("dependencies", {}).items():
             _poetry_marker(lock, f"{p['name']} -> {d}", spec)
+            if not by.get(_norm(d)) and _poetry_required(spec):
+                _missing(path, d, f"{p['name']} {p['version']}")
             for t in by.get(_norm(d), []):
                 lock.edges.add((me, t))
     pyproj = os.path.join(os.path.dirname(path), "pyproject.toml")
     names: set[str] = set()
+    optional: set[str] = set()  # root dependencies Poetry may leave out of the lock (a marker for another Python or platform)
     if os.path.exists(pyproj):
         py = tomllib.load(open(pyproj, "rb"))
         proj_t = py.get("project", {})
@@ -258,11 +288,14 @@ def parse_poetry(path: str, project: str) -> Lock:
             ex = re.match(r"[^\[;]*\[([^\]]*)\]", d)  # requested extras pull in more packages
             _root_group(lock, re.split(r"[ <>=!~;\[(]", d, 1)[0], grp + (f"[{','.join(sorted(x.strip() for x in ex.group(1).split(',')))}]" if ex else ""))
             if ";" in d:
+                optional.add(_norm(re.split(r"[ <>=!~;\[(]", d, 1)[0]))
                 _poetry_marker(lock, "root -> " + _norm(re.split(r"[ <>=!~;\[(]", d, 1)[0]), d)
         poet = py.get("tool", {}).get("poetry", {})
         names |= {_norm(n) for n in poet.get("dependencies", {}) if n.lower() != "python"}
         for n, spec in poet.get("dependencies", {}).items():
             _poetry_marker(lock, f"root -> {n}", spec)
+            if not _poetry_required(spec):
+                optional.add(_norm(n))
         if "python" in poet.get("dependencies", {}):
             lock.axis_markers.add(("python", json.dumps(poet["dependencies"]["python"], sort_keys=True), ""))
         groups = {k: g.get("dependencies", {}) for k, g in poet.get("group", {}).items()}
@@ -272,10 +305,14 @@ def parse_poetry(path: str, project: str) -> Lock:
             names |= {_norm(n) for n in deps}
             for n, spec in deps.items():
                 _poetry_marker(lock, f"root -> {n}", spec)
+                if not _poetry_required(spec):
+                    optional.add(_norm(n))
                 _root_group(lock, n, f"poetry:{k}" + _extras({"extra": spec.get("extras")} if isinstance(spec, dict) else {}))
         for n, spec in poet.get("dependencies", {}).items():
             _root_group(lock, n, "poetry:default" + _extras({"extra": spec.get("extras")} if isinstance(spec, dict) else {}))
     for n in names:
+        if not by.get(n) and n not in optional:
+            _missing(path, n, "pyproject.toml")
         for t in by.get(n, []):
             lock.direct[t] = False
     if not lock.direct:
@@ -296,11 +333,15 @@ def parse_cargo(path: str, project: str) -> Lock:
     for i, (n, _v) in lock.packages.items():
         by.setdefault(n, []).append(i)
 
-    def resolve(spec: str) -> str | None:
+    local_names = {q["name"] for q in local}
+
+    def resolve(spec: str, who: str) -> str | None:
         parts = spec.split(" ")
         cands = by.get(parts[0], [])
         if len(parts) > 1:
-            cands = [c for c in cands if lock.packages[c][1] == parts[1]] or cands
+            cands = [c for c in cands if lock.packages[c][1] == parts[1]]
+        if not cands and parts[0] not in local_names:
+            _missing(path, spec, who)
         return cands[0] if cands else None
 
     for p in data.get("package", []):
@@ -308,13 +349,13 @@ def parse_cargo(path: str, project: str) -> Lock:
             if any(d.split(" ")[0] in {q["name"] for q in local} for d in p.get("dependencies", [])):
                 lock.unsupported = "this Cargo.lock has local crates that depend on each other, and Blast shows what they pull in as direct dependencies without the local hop"
             for d in p.get("dependencies", []):
-                t = resolve(d)
+                t = resolve(d, p["name"])
                 if t:
                     lock.direct[t] = False
             continue
         me = pid("crates.io", p["name"], p["version"])
         for d in p.get("dependencies", []):
-            t = resolve(d)
+            t = resolve(d, f"{p['name']} {p['version']}")
             if t:
                 lock.edges.add((me, t))
     return lock

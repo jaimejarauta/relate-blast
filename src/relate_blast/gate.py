@@ -126,19 +126,19 @@ def _lockfile_verdict(store: Store, project: str, candidate: str, python: str | 
     hashes = store.run("MATCH (p:Project {name: $n}) RETURN p.hashes AS h", {"n": project})[0]["h"] or []
     want = dict(zip(rows[0]["l"] or [], hashes)).get(stored[0])
     current = stored[0] if os.path.isabs(stored[0]) else os.path.join(ingest.ROOT, stored[0])
-    if not os.path.isfile(current) or not os.path.isfile(candidate):
-        return {"verdict": "inconclusive", "reason": "The current or the candidate lockfile is not on disk."}
-    if os.path.samefile(current, candidate):
-        return {"verdict": "inconclusive", "reason": f"The candidate is the same file the graph was scanned from ({base}), so an in-place edit has no baseline. "
-                "Edit a copy instead, and keep the scanned file as it was."}
-    if not want or ingest._sha(current) != want:
-        return {"verdict": "inconclusive", "reason": f"The {base} on disk is not the one the graph was scanned from, so it is not a trusted baseline. "
-                "Restore the old version (for example git show HEAD:<path>), rescan the project, then pass the edited file as a copy. "
-                "Or compare two files directly with `blast diff OLD NEW`."}
-    try:
+    try:  # every read and hash of either file: an unreadable baseline or candidate is never a pass or a crash
+        if not os.path.isfile(current) or not os.path.isfile(candidate):
+            return {"verdict": "inconclusive", "reason": "The current or the candidate lockfile is not on disk."}
+        if os.path.samefile(current, candidate):
+            return {"verdict": "inconclusive", "reason": f"The candidate is the same file the graph was scanned from ({base}), so an in-place edit has no baseline. "
+                    "Edit a copy instead, and keep the scanned file as it was."}
+        if not want or ingest._sha(current) != want:
+            return {"verdict": "inconclusive", "reason": f"The {base} on disk is not the one the graph was scanned from, so it is not a trusted baseline. "
+                    "Restore the old version (for example git show HEAD:<path>), rescan the project, then pass the edited file as a copy. "
+                    "Or compare two files directly with `blast diff OLD NEW`."}
         old, new, introduced, resolved, _ = compare(recs, current, candidate, python, platform)
-    except (ValueError, OSError) as e:  # unreadable, missing or malformed lockfile (an -r include too): never a pass or a crash
-        return {"verdict": "inconclusive", "reason": f"Inconclusive: {e}"}
+    except Exception as e:  # unreadable, undecodable, missing or malformed lockfile (an -r include too)
+        return {"verdict": "inconclusive", "reason": f"Inconclusive: the current or the candidate lockfile could not be read ({e})"}
     out = {"project": project, "introduced": len(introduced), "resolved": len(resolved), "unchecked_lines": len(new.skipped),
            "new_findings": [{"advisory": r["advisory"], "severity": r["severity"], "package": r["package"].split(":", 1)[-1]}
                             for r in sorted(introduced, key=lambda r: -advisories.sev_rank(r["severity"]))[:10]]}
