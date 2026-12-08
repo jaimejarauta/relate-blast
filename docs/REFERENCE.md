@@ -1,6 +1,6 @@
 # Blast reference
 
-Detail that the README leaves out: how Blast compares with scanners, sample output, every command option, the MCP server's limits, and the full list of limits. The Cypher is in [CYPHER.md](CYPHER.md).
+Detail that the README leaves out: how Blast compares with scanners, sample output, a summary of each command (run `blast COMMAND --help` for every option), the MCP server's limits, and the full list of limits. The Cypher is in [CYPHER.md](CYPHER.md).
 
 ## How Blast differs from scanners
 
@@ -49,7 +49,7 @@ $ blast diff examples/webshop/package-lock.json examples/candidates/webshop-next
   introduced: 36   resolved: 23   unchanged: 5         # per advisory, package and version; a version swap counts on both sides
 ```
 
-Step 4 suggests lodash 4.18.0. Use 4.18.1 instead; the README's Limits section explains why.
+Step 4 suggests lodash 4.18.0. Use 4.18.1, which fixes GHSA-f23m-r3pf-42rh; the README's Limits section explains why. To verify an upgrade, run `blast diff OLD NEW --sync --fail-on-new` with the old and upgraded lockfiles. `--sync` only asks osv.dev about versions the store has no coverage for, so it cannot vouch for versions the store already holds.
 
 In `blast fix`, "own" means the exposure is on that package and a released fix exists. "Downstream" means it sits further down the chain and is cleared only if the new release drops the vulnerable dependency, which Blast does not verify. When another project in the store already runs the target version or a newer one, and nothing under it there has a loaded advisory, the plan says so under the step. Above, `legacy-build` already runs a newer express with a clean tree. That is a hint that the upgrade can come out clean, not a proof.
 
@@ -61,21 +61,23 @@ For the demo candidate, the diff removes 23 findings and adds 36. A finding is o
 
 ## Commands in full
 
+This is a summary, not every option. Run `blast COMMAND --help` for the rest.
+
 | Command | What it does |
 |---|---|
 | `blast scan PATH...` | Loads lockfiles into the graph. It replaces a project and removes packages nothing reaches. It refuses a `--name` that would drop part of a multi-directory project or claim a lockfile another project owns, and it skips a directory that belongs to a multi-directory project. `--python` and `--platform` set the target for `requirements.txt` markers. A rescan of one lockfile re-reads the project's other lockfiles, and is refused if one has gone. |
 | `blast advisories load/sync` | Loads the bundled snapshot, or refreshes from osv.dev. |
 | `blast exposure` | Lists which advisories reach which project in the loaded graph, and through which chain. `--prod-only` leaves out what only dev dependencies pull in. |
-| `blast fix` | Prints the greedy upgrade plan. It reports `own`, `downstream` and `no fix available` separately, and names a project that already runs a clean newer version. `--prod-only` plans for production paths only. |
+| `blast fix` | Prints the greedy upgrade plan. Text mode shows 40 steps by default (`--limit`); `blast fix --json` returns the full plan. It reports `own`, `downstream` and `no fix available` separately, and names a project that already runs a clean newer version. `--prod-only` plans for production paths only. |
 | `blast drill [ECO:]PKG[@VER]` | The incident drill. Treats a package as compromised, with no advisory needed, and lists every project that reaches it, with the shortest chain and the number of hops. |
 | `blast spof` | Ranks packages by a score. Each project adds 1 / (1 + hops to its nearest copy), so a package that projects use directly or close by can rank above one that more projects reach deep down. It counts concentration only, not maintainers. |
 | `blast shared` | Lists vulnerable package versions that several projects reach. |
 | `blast cypher` | Prints the seven main traversal and lookup queries. It does not list the advisory read behind `fix` or the writes in `ingest.py` and `advisories.py`. |
-| `blast why PKG[@VER]` | Prints one shortest chain per project and package version. Chains deeper than 64 edges are not followed. `blast exposure` shows one row per project, advisory and package. |
+| `blast why PKG[@VER]` | Prints one shortest chain per project and package version. Chains are followed for up to 64 hops from a direct dependency. `blast exposure` shows one row per project, advisory and package. |
 | `blast check PKG[@VER]` | Shows the blast radius before a change: advisories, dependents, and a candidate version to move to. |
-| `blast diff OLD NEW` | Compares two lockfiles against the loaded advisories. `--fail-on-new` exits 1 when a new affected version appears. It exits 2 when the check is incomplete: no advisory feed is loaded, requirement lines without an exact pin, a candidate version the feed never covered, a target marker Blast cannot place, an npm workspace lockfile, or no network for `--sync`. `--sync` also writes the answers back into the chosen store. `--python` and `--platform` set the target for `requirements.txt` markers. |
-| `blast viz` | Writes a self-contained HTML graph, an all-chains view and the fix plan. |
-| `blast query CYPHER` | Runs read-only Cypher. |
+| `blast diff OLD NEW` | Compares two lockfiles against the loaded advisories. Without `--fail-on-new` it exits 0 even if the check is incomplete. With `--fail-on-new`, a confirmed new finding exits 1 and takes precedence. Otherwise it exits 2 when the check is incomplete: no advisory feed is loaded, requirement lines without an exact pin, a candidate version the feed never covered, a target marker Blast cannot place, an npm workspace lockfile, or no network for `--sync`. `--sync` also writes the answers back into the chosen store. `--python` and `--platform` set the target for `requirements.txt` markers. |
+| `blast viz` | Writes a self-contained HTML page with three tabs: Blast radius, All chains and Incident drill. The fix plan is in the page. |
+| `blast query CYPHER` | Runs read-only Cypher on a file-backed store. |
 | `blast mcp` | Starts the MCP server over stdio. `--read-only` leaves out `scan_lockfile`. |
 
 ## Advisory coverage and `diff --sync`
@@ -90,7 +92,7 @@ Stores you build yourself behave differently from the bundled one. `blast scan` 
 
 For Codex, Gemini CLI or any other MCP client, use the command `/ABS/PATH/relate-blast/.venv/bin/blast` with the arguments `["--db", "/ABS/PATH/relate-blast/data/blast.rl", "mcp", "--read-only"]` over stdio.
 
-`exposure_report`, `shared_exposure` and `why_package` return at most 50 rows. `run_cypher` returns 25 by default and 200 at most, and it trims rows after the engine has returned them. `fix_plan` and `check_blast_radius` return their full result. `check_lockfile_change` reads only, because it compares in an in-memory graph.
+`exposure_report`, `shared_exposure` and `why_package` return at most 50 rows. `run_cypher` returns 25 by default and 200 at most, and is disabled for in-memory stores, and it trims rows after the engine has returned them. `fix_plan` and `check_blast_radius` return their full result. `check_lockfile_change` reads only, because it compares in an in-memory graph.
 
 Try asking: "Before you bump lodash, check its blast radius." The agent calls `check_blast_radius` and gets this (trimmed):
 
@@ -118,14 +120,14 @@ incident_drill("npm:braces")
 ## Limits in full
 
 - **Matching.** Blast matches advisories by package version. It does not check whether your code reaches the vulnerable function, so "exposed" means a vulnerable version is in the dependency graph. It sees only the advisories that are loaded. A version that was never queried against OSV can hide an advisory.
-- **Depth.** Chains deeper than 64 edges are not followed, so "reaches" means reachable within that depth.
+- **Depth.** Chains are followed for up to 64 hops, counted from a direct dependency, so "reaches" means reachable within that depth.
 - **Fix plan.** The plan is a heuristic, not a minimal set. "Downstream" counts depend on a new release dropping the vulnerable dependency, which Blast does not verify. A newer advisory can reopen a recommended version later. A "seen clean in" note means one project resolved that version without a loaded advisory; another project may resolve different versions under it.
 - **Dev and production.** Only npm `devDependencies` and uv dev groups count as dev. Poetry groups, `requirements.txt` and Cargo dependencies always count as production, so `--prod-only` can keep more than it needs to, but it does not hide production findings.
 - **Diff.** `blast diff` compares two lockfiles, not a single upgrade. It checks each OS and Python minor version on its own. It is also inconclusive when the platform of a package may have changed in a way it cannot see (an npm `os` or `cpu` field, a Poetry marker, a uv `requires-python` change, a pin for an older Python only), when a dependency already in both files moves to another install group or asks for other extras (from dev to production, say), when a dependency chain is 64 steps deep or more, or when either file has lines without an exact pin. A missing input file exits 2, not 1. If a `requirements.txt` marker that depends on the CPU or the Python patch version changes, the diff is inconclusive, because it cannot tell those targets apart. Pass the full version, like `--python 3.12.4`, to settle the patch version. The MCP gate also needs a trusted baseline: it compares against the lockfile as it was scanned, and says "inconclusive" if that file has changed since. The sample candidate changes several packages at once, so it is not the plan's single bump.
 - **Chains.** `blast why` returns one shortest chain per project and package, not every chain.
 - **Lockfile formats.** In `requirements.txt`, a pin whose marker is false is treated as not installed. Markers are evaluated for the target you give with `--python` (3.12 or 3.12.4) and `--platform` (linux, darwin or win32). Anything you leave out counts as possible, so the gate fails closed: a pin that could apply on some target is kept. `uv.lock` environment markers are ignored, so Blast combines every locked branch and a package installed on one platform only still counts. Poetry edges link to every locked version of a dependency name, because constraints are not evaluated. Cargo identity ignores the registry or git source. npm workspaces are ignored, though peer dependencies are followed. uv workspace members are read as roots of the project, so their dependencies show as direct. Extras on a `requirements.txt` line (`foo[security]==1`) are not read, so give Blast the full resolved set, such as pip-compile output. A Poetry lockfile needs its own `pyproject.toml` beside it, in every directory you compare; without one, Blast guesses the roots. `package-lock.json` version 1 is unsupported. A scan that cannot read everything (an npm workspace, local Cargo crates that depend on each other) is saved with a note, and later reports, the viewer and the agent tools repeat it.
 - **Versions.** PyPI versions are compared with the `packaging` library (PEP 440), and PyPI names are matched after normalisation. npm and Cargo use a compact comparator, not a full semver implementation, so pre-release edge cases may differ.
-- **Viewer.** The radial view offers 14 vulnerable packages, ranked by severity weighted by how many projects and chains reach them, so a critical package with narrow reach can be left out. It draws up to 40 chains for each. A note at the bottom of the page says so. The tables list up to eight upgrade steps; the command line shows the full plan.
+- **Viewer.** The radial view offers 14 vulnerable packages, ranked by severity weighted by how many projects and chains reach them, so a critical package with narrow reach can be left out. It draws up to 40 chains for each. The All chains tab has a budget of 120 nodes, so on larger graphs it can omit chains. A note at the bottom of the page says so. The tables list up to eight upgrade steps; the command line shows the full plan.
 - **Writes.** Replacing the advisory feed is one transaction. A scan is one too: replacing the project, removing unreachable packages and relinking advisories commit together or not at all.
 - **Concurrency.** Relate is a single-process engine. Blast shares the file by opening it per call, which suits agent tool calls but not heavy writing.
 

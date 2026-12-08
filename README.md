@@ -70,7 +70,7 @@ blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/p
 blast viz -o blast.html && open blast.html     # the interactive graph (xdg-open on Linux)
 ```
 
-The viewer has one tab per question, with the answer in a sentence next to the picture. Pick a package, then click a project to see its chain and the upgrade path. `docs/blast-demo.html` is a prebuilt copy.
+The viewer has three tabs: Blast radius, All chains and Incident drill. Each has a sentence with the answer next to the picture. Pick a package, then click a project to see its chain and the upgrade path. On large graphs the All chains tab can leave chains out. `docs/blast-demo.html` is a prebuilt copy.
 
 To rebuild the store from the bundled lockfiles and advisories, write to a fresh file: `blast --db demo-rebuild.rl demo`. The graph and the results come out the same. The file itself differs because it records scan times.
 
@@ -82,7 +82,7 @@ To run the tests: `pip install -e '.[dev]' && pytest -q`.
 |---|---|
 | `blast drill PKG` | Treats a package as compromised and lists every project that reaches it. |
 | `blast fix` | Prints an upgrade plan, the steps that clear the most serious exposures first. |
-| `blast diff OLD NEW` | Compares two lockfiles. `--fail-on-new` exits 1 on a new finding and 2 when the check is incomplete. |
+| `blast diff OLD NEW` | Compares two lockfiles. With `--fail-on-new`, a confirmed new finding exits 1, and otherwise an incomplete check exits 2. Without it, both exit 0. |
 | `blast exposure` | Lists each exposure with its chain. `--prod-only` leaves out what only dev tools pull in. |
 | `blast shared` | Lists vulnerable versions that several projects share. |
 | `blast why PKG` | Prints the shortest chain from each project to a package. |
@@ -92,7 +92,7 @@ To run the tests: `pip install -e '.[dev]' && pytest -q`.
 | `blast advisories load/sync` | Loads the bundled snapshot, or fetches advisories from osv.dev. |
 | `blast viz`, `blast cypher`, `blast query`, `blast stats` | The viewer, the main queries, read-only Cypher, node and edge counts. |
 
-Every option and exit code is in [docs/REFERENCE.md](docs/REFERENCE.md#commands-in-full).
+This is a summary. Run `blast COMMAND --help` for every option. Exit codes are in [docs/REFERENCE.md](docs/REFERENCE.md#commands-in-full).
 
 To scan your own projects, use your own store file, not the committed one. Blast reads `package-lock.json`, `uv.lock`, `poetry.lock`, `Cargo.lock` and pinned `requirements.txt`, and scans directories recursively.
 
@@ -104,7 +104,7 @@ blast --db my.rl exposure
 
 - `advisories sync` queries the free osv.dev API. It sends the ecosystem, name and version of every package in the store, so skip it for private dependency lists.
 - `blast diff OLD NEW --sync` also sends the candidate versions the feed has not checked yet.
-- A store you build holds the absolute paths of your lockfiles, and `run_cypher` can return them. Do not share it.
+- Lockfiles outside the checkout are stored as absolute paths, and `run_cypher` can return them. Do not share a store you build.
 
 ## MCP tools
 
@@ -119,7 +119,7 @@ Use `--read-only` on the committed store. It leaves out `scan_lockfile`, the one
 - `list_projects`, `exposure_report`, `fix_plan`, `shared_exposure`, `check_blast_radius` and `why_package` (`exposure_report` and `fix_plan` take `prod_only`)
 - `incident_drill`: which projects a compromised package would reach
 - `check_lockfile_change`: a pass, fail or inconclusive verdict with a plain reason, for a candidate lockfile or a single `name@version` bump
-- `run_cypher`, which is read-only because Relate opens the store read-only
+- `run_cypher`, which is read-only because Relate opens a file-backed store read-only (it is disabled for in-memory stores)
 - `scan_lockfile`, only when the server is writable
 
 Example: on the demo candidate lockfile, `check_lockfile_change` answers "fail", with 36 new findings, the worst HIGH. Setup for other MCP clients, row limits and more examples are in [docs/REFERENCE.md](docs/REFERENCE.md#mcp-server-details).
@@ -138,9 +138,9 @@ Example: on the demo candidate lockfile, `check_lockfile_change` answers "fail",
 
 - **Version matching only.** "Exposed" means a vulnerable version is in the dependency graph. Blast does not check whether your code calls the vulnerable function.
 - **Loaded advisories only.** Blast sees only the advisories in its store. A version that was never queried against OSV can hide an advisory. The counts above are true for the 2026-11-29 snapshot.
-- **Plan targets.** Plan targets are checked against the snapshot only. The snapshot holds advisories for the versions the projects use, so an advisory that starts at the target itself is missed. GHSA-f23m-r3pf-42rh, newer than the snapshot, also covers lodash 4.18.0, and its fix is 4.18.1: upgrade lodash to 4.18.1, not 4.18.0. The viewer says so next to the target. Run `blast diff --sync` on the upgraded lockfile before you merge it.
+- **Plan targets.** Plan targets are checked against the snapshot only. The snapshot holds advisories for the versions the projects use, so an advisory that starts at the target itself is missed. GHSA-f23m-r3pf-42rh, newer than the snapshot, also covers lodash 4.18.0, and its fix is 4.18.1: upgrade lodash to 4.18.1, not 4.18.0. The viewer says so next to the target. Before you merge, run `blast diff OLD NEW --sync --fail-on-new` with your old and upgraded lockfiles. It checks only versions the store has no coverage for, so it is a check, not a proof.
 - **The plan is a heuristic.** It is not a minimal set. "Downstream" counts assume a new release drops the vulnerable dependency, which Blast does not verify. It also does not check that a project can install the target.
-- **Depth.** Chains deeper than 64 edges are not followed.
+- **Depth.** Chains are followed for up to 64 hops, counted from a direct dependency.
 - **Inconclusive diffs.** `blast diff` says "inconclusive" instead of passing when it cannot check everything, for example versions the feed never covered or lines without an exact pin.
 - **Lockfile formats.** npm workspaces and `package-lock.json` version 1 are not supported. `uv.lock` markers are ignored. Poetry constraints are not evaluated.
 - **Concurrency.** Relate is a single-process engine. Opening the file per call suits agent tool calls, not heavy writing.
@@ -151,7 +151,7 @@ The full list, per format and per command, is in [docs/REFERENCE.md](docs/REFERE
 
 - `data/blast.rl` is the persistent Relate store, committed to the repository.
 - `data/osv-snapshot.json` is the advisory feed used to build it: OSV.dev records for the packages in `examples/` (224 GHSA, 1 PYSEC, 1 RUSTSEC). Licences, links and the changes Blast makes to the records are in [`data/NOTICE.md`](data/NOTICE.md). GHSA and PYSEC are CC-BY-4.0, and RUSTSEC is CC0.
-- `examples/` holds real lockfiles generated with `npm`, `uv` and `cargo` from deliberately old dependency pins: webshop, admin-portal, legacy-build, ml-api and cli-tool. They contain lockfiles only, with no application logic (the Cargo fixture has an empty `main`). `examples/candidates/webshop-next` is the hypothetical upgraded webshop that `blast diff` uses.
+- `examples/` holds real lockfiles generated with `npm`, `uv` and `cargo` from deliberately old dependency pins: webshop, admin-portal, legacy-build, ml-api and cli-tool. They contain manifests and lockfiles, with no application logic (the Cargo fixture has an empty `main`). `examples/candidates/webshop-next` is the hypothetical upgraded webshop that `blast diff` uses.
 - `docs/shots/` holds viewer screenshots, and `docs/blast-demo.html` is the prebuilt viewer.
 
 ### AI and third-party disclosure
@@ -161,7 +161,7 @@ This project was written with AI coding assistants during the contest period. Th
 - `relate-db` (Relate, Apache-2.0), the `mcp` Python SDK (MIT) and `packaging` (Apache-2.0 or BSD)
 - advisory data from OSV.dev (GHSA, PYSEC, RUSTSEC; see `data/NOTICE.md`)
 - Kokoro-82M (Apache-2.0), which voices the demo video locally and is not part of the runtime
-- music in the demo video: "Where Dreams Drift" by Ketsa (Free Music Archive), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+- music in the demo video: "Where Dreams Drift" by Ketsa (Free Music Archive), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); full credit and edits in [docs/video/music/CREDITS.txt](docs/video/music/CREDITS.txt)
 
 The project was started on 2026-11-29, and no earlier code is reused. The Relate name is used only to identify the product.
 
