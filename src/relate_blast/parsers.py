@@ -57,6 +57,8 @@ def parse_npm(path: str, project: str) -> Lock:
     pk = data.get("packages")
     if pk is None:
         raise ValueError(f"{path}: lockfileVersion 1 is not supported (use npm >= 7)")
+    if not isinstance(pk, dict) or not isinstance(pk.get(""), dict) or not all(isinstance(m, dict) for m in pk.values()):
+        raise ValueError(f"{path}: not a valid package-lock.json (\"packages\" has no root \"\" entry)")  # npm always writes the root entry
     lock = Lock(project, "npm", path)
     if pk.get("", {}).get("workspaces") or any(m.get("link") for m in pk.values()):
         lock.unsupported = "this npm lockfile uses workspaces or linked packages, and Blast does not read the member packages' dependencies"
@@ -479,6 +481,21 @@ PARSERS = {
 }
 
 
+def _check_shape(path: str) -> None:
+    """The top-level structure each parser relies on, so a malformed file is refused instead of read as empty."""
+    base = os.path.basename(path)
+    if base == "package-lock.json":
+        if not isinstance(json.load(open(path)), dict):
+            raise ValueError(f"{path}: not a valid package-lock.json (the top level is not an object)")
+        return
+    data = tomllib.load(open(path, "rb"))
+    pkgs = data.get("package", [])
+    if not isinstance(pkgs, list) or not all(isinstance(p, dict) and isinstance(p.get("name"), str) for p in pkgs):
+        raise ValueError(f"{path}: not a valid {base} (every [[package]] needs a name)")
+    if base in ("uv.lock", "Cargo.lock") and not pkgs:  # both always list the project itself
+        raise ValueError(f"{path}: not a valid {base} (no [[package]] entries, not even the project itself)")
+
+
 def find_lockfiles(path: str) -> list[str]:
     if os.path.isfile(path):
         return [path]
@@ -500,7 +517,14 @@ def parse_lockfile(path: str, project: str | None = None, python: str | None = N
         raise ValueError(f"--python expects a version like 3.12 or 3.12.4, got {python!r}")
     if platform is not None and platform not in _PLATFORMS:
         raise ValueError(f"--platform expects one of {', '.join(_PLATFORMS)}, got {platform!r}")
-    lock = PARSERS[base](path, proj, python, platform) if base == "requirements.txt" else PARSERS[base](path, proj)
+    try:
+        if base != "requirements.txt":
+            _check_shape(path)
+        lock = PARSERS[base](path, proj, python, platform) if base == "requirements.txt" else PARSERS[base](path, proj)
+    except ValueError as e:  # bad JSON or TOML, bad UTF-8, or a check above
+        raise ValueError(str(e) if str(e).startswith(path) else f"{path}: not a valid {base} ({e})") from None
+    except (AttributeError, KeyError, TypeError) as e:  # right syntax, wrong structure
+        raise ValueError(f"{path}: not a valid {base} (unexpected structure: {type(e).__name__} {e})") from None
     lock.auto_name = project is None
     lock.target = (python, platform)
     return lock

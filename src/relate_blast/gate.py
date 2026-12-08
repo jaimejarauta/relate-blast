@@ -53,6 +53,8 @@ def open_axis_change(old: Lock, new: Lock) -> str | None:
 
     If those markers differ between the two files, a pin may have moved to a target the diff did not look at.
     """
+    if old.packages and not new.packages and not new.markers.strip():  # valid for a project with no dependencies (pins off by marker excepted), but also what a truncated file looks like
+        return f"the candidate lists no dependencies at all while the current file has {len(old.packages)}, so it may be truncated. Check it was generated correctly."
     if old.unsupported or new.unsupported:
         return f"{old.unsupported or new.unsupported}, so the diff cannot see every dependency."
     deep = next((lk for lk in (old, new) if _depth(lk) >= analysis.MAX_DEPTH), None)
@@ -133,7 +135,10 @@ def _lockfile_verdict(store: Store, project: str, candidate: str, python: str | 
         return {"verdict": "inconclusive", "reason": f"The {base} on disk is not the one the graph was scanned from, so it is not a trusted baseline. "
                 "Restore the old version (for example git show HEAD:<path>), rescan the project, then pass the edited file as a copy. "
                 "Or compare two files directly with `blast diff OLD NEW`."}
-    old, new, introduced, resolved, _ = compare(recs, current, candidate, python, platform)
+    try:
+        old, new, introduced, resolved, _ = compare(recs, current, candidate, python, platform)
+    except ValueError as e:  # unreadable or malformed lockfile: never a pass
+        return {"verdict": "inconclusive", "reason": f"Inconclusive: {e}"}
     out = {"project": project, "introduced": len(introduced), "resolved": len(resolved), "unchecked_lines": len(new.skipped),
            "new_findings": [{"advisory": r["advisory"], "severity": r["severity"], "package": r["package"].split(":", 1)[-1]}
                             for r in sorted(introduced, key=lambda r: -advisories.sev_rank(r["severity"]))[:10]]}

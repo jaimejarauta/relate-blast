@@ -2109,3 +2109,49 @@ def test_sync_add_merges_into_the_feed_stored_at_write_time(tiny):
     advisories.merge_records(tiny, stale + [adv("SYNCED", "e")], ["npm:e@1.0.0"])
     assert {r["id"] for r in advisories.export_records(tiny)} == {"REFRESHED", "SYNCED"}
     assert {"npm:c@1.1.0", "npm:e@1.0.0"} <= advisories.queried(tiny)
+
+
+@pytest.mark.parametrize("body", ['{"lockfileVersion": 3, "packages": {}}', "[]", "not json {"])
+def test_diff_and_gate_refuse_a_malformed_npm_candidate(tmp_path, capsys, body):
+    """An empty packages map, a non-object, or non-JSON is bad input: exit 2 with one line, never a pass or a traceback."""
+    from relate_blast import cli, gate
+    db = str(tmp_path / "feed.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-test-lodash", "aliases": [], "ecosystem": "npm", "package": "lodash",
+                                         "severity": "HIGH", "summary": "bad", "ranges": [{"introduced": "0", "fixed": "4.18.0"}], "versions": []}],
+                             ["npm:lodash@4.17.15"])
+    old = _npm_lock(tmp_path / "old", {"lodash": "4.17.15"})
+    (tmp_path / "new").mkdir()
+    (tmp_path / "new" / "package-lock.json").write_text(body)
+    new = str(tmp_path / "new" / "package-lock.json")
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new"])
+    err = capsys.readouterr().err
+    assert e.value.code == 2 and "not a valid package-lock.json" in err and "Traceback" not in err and len(err.strip().splitlines()) == 1
+    s = Store(db)
+    ingest.scan_paths(s, [str(tmp_path / "old")], project="app")
+    v = gate.lockfile_verdict(s, "app", new)
+    assert v["verdict"] == "inconclusive" and "not a valid package-lock.json" in v["reason"]
+
+
+@pytest.mark.parametrize("fname,body", [("uv.lock", "version = 1\n"), ("Cargo.lock", "version = 4\n"), ("poetry.lock", "package = 3\n"),
+                                        ("Cargo.lock", "[[package]]\nversion = \"1\"\n"), ("uv.lock", "not = toml = ["), ("requirements.txt", b"\xff\xfe\x00")])
+def test_parser_refuses_malformed_lockfiles(tmp_path, fname, body):
+    p = tmp_path / fname
+    p.write_bytes(body) if isinstance(body, bytes) else p.write_text(body)
+    with pytest.raises(ValueError, match=f"not a valid {fname}"):
+        parse_lockfile(str(p))
+
+
+def test_diff_with_a_valid_but_empty_candidate_is_inconclusive(tmp_path):
+    """A lockfile with only the root entry is legitimate, but dropping every dependency is not a clean pass."""
+    from relate_blast import cli
+    db = str(tmp_path / "feed.rl")
+    advisories.load_records(Store(db), [{"id": "GHSA-test-lodash", "aliases": [], "ecosystem": "npm", "package": "lodash",
+                                         "severity": "HIGH", "summary": "bad", "ranges": [{"introduced": "0", "fixed": "4.18.0"}], "versions": []}],
+                             ["npm:lodash@4.17.15"])
+    old = _npm_lock(tmp_path / "old", {"lodash": "4.17.15"})
+    new = _write_json(tmp_path, "new", "package-lock.json", {"lockfileVersion": 3, "packages": {"": {"name": "x"}}})
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new"])
+    assert e.value.code == 2
