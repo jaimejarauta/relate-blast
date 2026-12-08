@@ -49,11 +49,26 @@ Blast knows only the advisories it has loaded, and it matches by version, not by
 - **Next:** support for npm workspaces, checking whether your code actually calls the unsafe function, importing SBOM files (standard lists of a project's components), and a ready-made GitHub check around `blast diff --fail-on-new`.
 
 ## Relate capabilities / third-party / AI tools statement (required)
-- Relate (Apache-2.0) capabilities: the embedded Python binding (`relate-db` 1.5.0, the version we tested; `>=1.5.0,<2`), a single-file store, Relate's Cypher engine (variable-length paths, a Cypher 25 `SHORTEST` quantified path pattern, `UNWIND`/`MERGE`, indexes) and its read-only open. Blast does not use Relate's own MCP server. It ships its own, built for dependency questions.
-- Third party: the `mcp` Python SDK (MIT) and `packaging` (Apache-2.0 or BSD). npm, uv and cargo were used only to generate the example lockfiles. Kokoro-82M (Apache-2.0, https://huggingface.co/hexgrad/Kokoro-82M) voices the demo video locally and is not part of the runtime. Music in the demo video: "Where Dreams Drift" by Ketsa (Free Music Archive), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); full credit and edits: https://github.com/jaimejarauta/relate-blast/blob/main/docs/video/music/CREDITS.txt.
-- Advisory data notice: advisories come from OSV.dev (snapshot 2026-11-29): GitHub Advisory Database records (CC-BY-4.0), one PyPA record (CC-BY-4.0) and one RustSec record (CC0). The record counts, links and what Blast changes are in `data/NOTICE.md` (https://github.com/jaimejarauta/relate-blast/blob/main/data/NOTICE.md). The MIT licence covers Blast's own code only. The data keeps its upstream licences.
-- AI tools: AI coding assistants helped write the code and docs and compare ideas, under the author's direction; Kokoro-82M (a text-to-speech model) voices the demo video. No LLM is used at runtime. No API keys are needed or committed.
-- Project started 2026-11-29, inside the contest period. No earlier code is reused.
+
+**What we use from Relate** (Apache-2.0)
+- The Python package `relate-db` (tested with 1.5.0; we accept any 1.x from 1.5.0).
+- A single-file store: the whole graph is one file in the repo.
+- Relate's Cypher engine: paths of any length, Cypher 25's `SHORTEST` pattern for the shortest chain, batched loading (`UNWIND`/`MERGE`) and indexes.
+- Opening the file read-only, so the AI-assistant tools cannot change it.
+- Blast ships its own MCP server, built for dependency questions. It does not use Relate's MCP server.
+
+**Other tools and data**
+- `mcp` Python SDK (MIT) and `packaging` (Apache-2.0 or BSD).
+- npm, uv and cargo, used only to create the example lockfiles.
+- Security data from OSV.dev, saved on 2026-11-29: GitHub advisories (CC-BY-4.0), one Python advisory (CC-BY-4.0) and one Rust advisory (CC0). Counts, links and what Blast changes are in `data/NOTICE.md` (https://github.com/jaimejarauta/relate-blast/blob/main/data/NOTICE.md). The MIT licence covers only Blast's own code; the data keeps its own licences.
+- Video music: "Where Dreams Drift" by Ketsa (Free Music Archive), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Full credit and edits: https://github.com/jaimejarauta/relate-blast/blob/main/docs/video/music/CREDITS.txt.
+
+**AI tools**
+- AI coding assistants helped write the code and docs and compare ideas, under the author's direction.
+- Kokoro-82M (Apache-2.0, https://huggingface.co/hexgrad/Kokoro-82M), a text-to-speech model, voices the demo video on the author's computer. It is not part of Blast.
+- Blast itself uses no AI model when it runs, and needs no API keys.
+
+**Timing:** the project was started on 2026-11-29, inside the contest period. No earlier code is reused.
 
 ## Try it (paste into the description)
 Run these from a fresh clone. The comments show what you should see.
