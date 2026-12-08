@@ -133,6 +133,8 @@ $ blast fix --limit 4
 
 3 exposures have no released fix in this snapshot; upgrading that package cannot resolve them (a parent that drops it might).
 
+The snapshot holds advisories only for the versions the projects use, so plan targets are not checked against advisories that start at the target itself. GHSA-f23m-r3pf-42rh, not in the snapshot, also covers lodash 4.18.0, so the safe target is 4.18.1. Run `blast diff --sync` on the upgraded lockfile before you merge it.
+
 $ blast why decode-uri-component
 legacy-build: legacy-build -> webpack-dev-server@3.11.0 -> http-proxy-middleware@0.19.1 -> micromatch@3.1.10 -> snapdragon@0.8.2 -> source-map-resolve@0.5.3 -> decode-uri-component@0.2.2
 

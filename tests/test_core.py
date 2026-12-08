@@ -2070,3 +2070,11 @@ def test_fix_step_names_a_sibling_that_already_resolves_a_clean_newer_version():
     # no witness when a package under the newer version is affected, or was never checked against the feed
     assert analysis.fix_plan(_witness_store(child_bad=True), project="app")["steps"][0]["witness"] is None
     assert analysis.fix_plan(_witness_store(asked_all=False), project="app")["steps"][0]["witness"] is None
+
+
+def test_normalize_skips_per_package_rustsec_notice():
+    from relate_blast.advisories import normalize
+    v = {"id": "RUSTSEC-X", "affected": [{"package": {"ecosystem": "crates.io", "name": "chrono"},
+         "database_specific": {"informational": "unmaintained"},
+         "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}]}]}]}
+    assert normalize(v) == []

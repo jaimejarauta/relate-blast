@@ -36,6 +36,8 @@ def normalize(vuln: dict) -> list[dict]:
         pkg = aff.get("package") or {}
         if not pkg.get("name"):
             continue
+        if (aff.get("database_specific") or {}).get("informational"):
+            continue  # RustSec can flag the notice per package instead of at the top
         ranges = []
         for r in aff.get("ranges", []):
             if r.get("type") not in ("SEMVER", "ECOSYSTEM"):
