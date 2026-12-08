@@ -63,7 +63,7 @@ To rebuild the store from the bundled lockfiles and advisories, write to a fresh
 - `examples/` holds real lockfiles generated with `npm`, `uv` and `cargo` from deliberately old dependency pins: webshop, admin-portal, legacy-build, ml-api and cli-tool. They contain lockfiles only, with no application logic (the Cargo fixture has an empty `main`). `examples/candidates/webshop-next` is the hypothetical upgraded webshop that `blast diff` uses.
 - `docs/shots/` holds viewer screenshots, and `docs/blast-demo.html` is the prebuilt viewer.
 
-Stores you build yourself behave differently from the bundled one. `blast scan` keeps lockfiles outside this checkout as absolute paths, which it needs to tell two `api/` repositories apart. `run_cypher` returns stored properties, so a shared `.rl` file, or an MCP session on it, can reveal your directory layout. `list_projects` shows file names only. The bundled store holds relative paths only, and a test checks that.
+Stores you build yourself behave differently from the bundled one. `blast scan` keeps lockfiles outside this checkout as absolute paths, which it needs to tell two `api/` repositories apart. `run_cypher` returns stored properties, so a shared `.rl` file, or an MCP session on it, can reveal your directory layout. `list_projects` strips the directories from absolute paths and shows file names only; relative paths, such as the bundled fixtures, are shown as stored. The bundled store holds relative paths only, and a test checks that.
 
 ## How it differs
 
@@ -110,7 +110,7 @@ blast --db my.rl exposure
 
 `advisories sync` queries the free osv.dev API. It sends the ecosystem, name and version of every package in the store, so skip it for private dependency lists.
 
-It only asks about versions the store holds. A candidate lockfile can contain versions the feed never covered, so `blast diff` and the MCP gate say "inconclusive" for them, and `--fail-on-new` exits with 2 instead of passing. Run `blast diff OLD NEW --sync` to ask osv.dev about those versions too. That sends their names and versions, and it records the answers in the store you chose. A later full `blast advisories sync` replaces the whole feed with answers for the versions the store holds, so run `diff --sync` again afterwards.
+It only asks about versions the store holds. A candidate lockfile can contain versions the feed never covered, so `blast diff` and the MCP gate say "inconclusive" for them, and `--fail-on-new` exits with 2 instead of passing. A confirmed new finding still exits with 1: exit 2 applies when the comparison is incomplete and no new finding can be confirmed. Run `blast diff OLD NEW --sync` to ask osv.dev about those versions too. That sends their names and versions, and it records the answers in the store you chose. A later full `blast advisories sync` replaces the whole feed with answers for the versions the store holds, so run `diff --sync` again afterwards.
 
 ### Sample output
 
@@ -133,7 +133,7 @@ $ blast fix --limit 4
 
 3 exposures have no released fix in this snapshot; upgrading that package cannot resolve them (a parent that drops it might).
 
-The snapshot holds advisories only for the versions the projects use, so plan targets are not checked against advisories that start at the target itself. GHSA-f23m-r3pf-42rh, not in the snapshot, also covers lodash 4.18.0, so the safe target is 4.18.1. Run `blast diff --sync` on the upgraded lockfile before you merge it.
+Plan targets are checked against the snapshot only. The snapshot holds advisories for the versions the projects use, so an advisory that starts at the target itself is missed. GHSA-f23m-r3pf-42rh, newer than the snapshot, also covers lodash 4.18.0, and its fix is 4.18.1: upgrade lodash to 4.18.1, not 4.18.0. The viewer says so next to the target. Run `blast diff --sync` on the upgraded lockfile before you merge it.
 
 $ blast why decode-uri-component
 legacy-build: legacy-build -> webpack-dev-server@3.11.0 -> http-proxy-middleware@0.19.1 -> micromatch@3.1.10 -> snapdragon@0.8.2 -> source-map-resolve@0.5.3 -> decode-uri-component@0.2.2

@@ -71,4 +71,4 @@ blast --db demo-rebuild.rl demo # rebuild the graph from the bundled lockfiles i
 The committed store, `data/blast.rl`, is already built and works offline. Scan your own projects into your own file with `blast --db my.rl scan DIR`, not into the committed one. The only network calls are `blast advisories sync`, which sends the ecosystem, name and version of each stored package to osv.dev, and `blast diff --sync`, which sends the candidate versions the feed has not checked yet. A store built from your own scans holds the absolute paths of your lockfiles, and `run_cypher` can return them, so do not share it.
 
 ## Screenshots to upload
-`docs/shots/01-blast-radius.png`, `docs/shots/02-upgrade-path.png`, `docs/shots/03-shared-lodash.png`, `docs/shots/04-incident-drill.png`, a terminal capture of `blast fix`, and the MCP `check_blast_radius` call in an MCP client.
+`docs/shots/01-blast-radius.png`, `docs/shots/02-upgrade-path.png`, `docs/shots/03-shared-lodash.png`, and `docs/shots/04-incident-drill.png`.

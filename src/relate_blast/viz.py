@@ -20,6 +20,8 @@ MAX_FOCUS = 14  # vulnerable packages offered as the centre of the blast view
 MAX_FOCUS_PATHS = 40
 MAX_DRILLS = 12  # packages offered in the incident-drill ripple
 DRILL_DEFAULT = "npm:braces"
+# advisories known to be newer than data/osv-snapshot.json that cover a target the plan calls clean (README "Sample output")
+NEWER = {"npm:lodash@4.18.0": "GHSA-f23m-r3pf-42rh, newer than the snapshot, also covers 4.18.0: the fix for it is 4.18.1"}
 
 
 def focus_data(rows: list[dict], index: dict | None = None) -> list[dict]:
@@ -145,7 +147,7 @@ button.plain{border:1px solid var(--line);background:#fff;border-radius:4px;padd
 .below{padding-top:20px;padding-bottom:40px;border-top:1px solid var(--line);margin-top:20px}
 .fp{width:100%;max-width:760px;border-collapse:collapse;margin-top:8px}.fp th{color:var(--mut);font-weight:500;font-size:13px;text-align:left;padding:0 12px 6px 0;border-bottom:1px solid var(--line)}
 .fp td{padding:7px 12px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}.fp .n{text-align:right;padding-right:0}.fp td:first-child b{font:600 13px var(--mono)}
-.fp .n small{max-width:230px;margin-left:auto}.fp small{display:block;color:var(--mut);font-size:13px}.fp .ver{font:13px var(--mono);white-space:nowrap}.fp .dim{color:var(--mut)}
+.fp .n small{max-width:230px;margin-left:auto}.fp small{display:block;color:var(--mut);font-size:13px}.fp .ver{font:13px var(--mono);white-space:nowrap}.fp .ver small{white-space:normal;max-width:220px}.fp .dim{color:var(--mut)}
 details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 .scope{margin:24px 0 0;color:var(--mut);font-size:13px;max-width:80ch}
 .strip{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
@@ -291,7 +293,8 @@ function setHL(pathsOn,sel){
   cur._ui.edges.forEach(x=>x.e.setAttribute('class','edge'+(ek.has(x.a+'>'+x.b)?' on':'')));
   Object.values(cur._ui.nodes).forEach(o=>o.gg.setAttribute('class','node'+(!pathsOn.length||nk.has(o.n.id)?'':' dim')+(o.n.id===sel?' sel':'')));
 }
-const fixLine=f=>`<div class="fixline">${f.fix_to?`Fix: upgrade ${esc(f.name)} to ${esc(f.fix_to)}`:`No safe version found: replace or pin around ${esc(f.label)}`}`+
+const newer=(id,name,to)=>D.newer[id.split(':')[0]+':'+name+'@'+to];
+const fixLine=f=>`<div class="fixline">${f.fix_to?`Fix: upgrade ${esc(f.name)} to ${esc(f.fix_to)}<small>${esc(newer(f.id,f.name,f.fix_to)||'checked against the loaded advisory snapshot only')}</small>`:`No safe version found: replace or pin around ${esc(f.label)}`}`+
   (f.reopened_by&&f.reopened_by.length?`<small>a flaw returns in lower versions: ${f.reopened_by.map(esc).join(', ')}</small>`:'')+'</div>';
 const projList=(f,ps)=>'<ul class="plist">'+ps.map(pr=>`<li><button type="button" data-p="${esc(pr)}"><u aria-hidden="true"></u>${esc(pr)}<span class="hop">${hops(f.shortest[pr].length-2)}</span></button></li>`).join('')+'</ul>';
 const OSV='https://osv.dev/vulnerability/'; /* a plain link out; nothing is fetched */
@@ -340,9 +343,9 @@ document.getElementById('cols-note').textContent=D.shown_paths<D.total_paths?` D
   dt.textContent=nodes[id].n.label;detail.innerHTML=`<p class="kick">${onp.length} drawn ${plural(onp.length,'chain','chains')}${onp.length>8?', first 8':''}</p>`+onp.slice(0,8).map(p=>chainHTML(p,last(p))).join('')}
 })();
 const pnote=t=>`<p class="mut" style="margin:0 0 6px">${t}</p>`;
-document.getElementById('plan').innerHTML=(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} known ${plural(D.uncovered,'flaw is','flaws are')} not covered by any step.`):'')+(D.plan.length?
+document.getElementById('plan').innerHTML=pnote('Targets are checked against the loaded advisory snapshot only. Run <code>blast diff --sync</code> on the upgraded lockfile before you merge it.')+(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} known ${plural(D.uncovered,'flaw is','flaws are')} not covered by any step.`):'')+(D.plan.length?
  `<table class="fp"><tr><th>Package</th><th>Severity</th><th>Upgrade to</th><th class="n" title="the first number is what the loaded advisories show for that package alone; the larger one depends on the new release dropping vulnerable dependencies">Could clear</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
-  return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td>${badge(s.worst)}</td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to):esc(s.role==='direct dependency'?'direct dependency':'parent package')}</td><td class="n">${s.own}${s.downstream?`<small>up to ${s.own+s.downstream} if the new release drops its old dependencies</small>`:''}</td></tr>`}).join('')+'</table>'
+  return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td>${badge(s.worst)}</td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to)+(newer(s.package,nm,s.upgrade_to)?`<small>${esc(newer(s.package,nm,s.upgrade_to))}</small>`:''):esc(s.role==='direct dependency'?'direct dependency':'parent package')}</td><td class="n">${s.own}${s.downstream?`<small>up to ${s.own+s.downstream} if the new release drops its old dependencies</small>`:''}</td></tr>`}).join('')+'</table>'
  :(D.uncovered?'<p>The plan found no upgrade that covers '+D.uncovered+' known '+plural(D.uncovered,'flaw','flaws')+'.</p>':'<p>No known flaws found.</p>'));
 /* open on the package that reaches the most projects (the cross-project story); #focus=N overrides */
 const wide=D.focus.reduce((b,f,i)=>f.n_projects>D.focus[b].n_projects?i:b,0);
@@ -462,6 +465,7 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
         "nproj": data_nproj,
         "nadv": {k: len(v) for k, v in adv.items()},
         "nsev": {k: max(v.values(), key=sev_rank) for k, v in adv.items()},
+        "newer": NEWER,
     }
     sub = (f"This page covers the packages with known flaws" + (f" in {project}" if project else " across all projects") +
            f". The first picture shows the {min(MAX_FOCUS, len(adv))} that matter most, with up to {MAX_FOCUS_PATHS} chains each. "
