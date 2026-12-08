@@ -90,13 +90,14 @@ def focus_data(rows: list[dict], index: dict | None = None) -> list[dict]:
 def drill_data(store: Store, limit: int = MAX_DRILLS) -> list[dict]:
     """The most widely reached packages (plus the demo drill), each with the projects it reaches and their shortest chains."""
     picks = [r["package"] for r in reach.spof(store, limit)]
-    if DRILL_DEFAULT not in picks:
+    pinned = DRILL_DEFAULT not in picks
+    if pinned:
         picks.insert(0, DRILL_DEFAULT)
     out = []
     for spec in picks:
         d = reach.drill(store, spec)
         if d["projects"]:
-            out.append({"id": spec, "of": d["of"], "versions": d["versions_in_graph"], "projects": [{**p, "chain": [p["project"], *p["chain"]]} for p in d["projects"]]})
+            out.append({"id": spec, "of": d["of"], "versions": d["versions_in_graph"], "projects": [{**p, "chain": [p["project"], *p["chain"]]} for p in d["projects"]], "pinned": pinned and spec == DRILL_DEFAULT})
     return out
 
 
@@ -130,7 +131,7 @@ h3{font-size:15px;margin:0 0 8px;font-weight:650}
 svg{display:block;width:100%;height:auto;min-width:620px;margin:0 auto}#g,#g3{max-height:760px}
 text{font-size:11.5px;fill:var(--fg);paint-order:stroke;stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round}
 .ringlbl{font-size:10.5px;fill:var(--mut);stroke:none}.colhd{font-size:12px;font-weight:600;fill:var(--mut);stroke:none}
-.edge{fill:none;stroke:var(--edge);stroke-width:1;opacity:.8}.edge.on{stroke:var(--acc);stroke-width:2.5;opacity:1}
+.edge{fill:none;stroke:var(--edge);stroke-width:1;opacity:.8}.edge.dir{stroke:var(--fg);opacity:.9}.edge.on{stroke:var(--acc);stroke-width:2.5;opacity:1}
 .node{cursor:pointer}.node.dim{opacity:.25}.node:hover circle,.node:hover rect{stroke:var(--fg);stroke-width:2}
 .node circle,.node rect{stroke:rgba(29,32,36,.55);stroke-width:1}
 .lead{stroke:var(--mut);stroke-width:.75;fill:none;opacity:.7}.ring{fill:none;stroke:var(--line)}
@@ -180,10 +181,10 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 <div class="sevrows" id="chips" role="group" aria-label="Packages with known flaws, by worst severity"></div>
 <div class="gwrap"><svg id="g" role="img" aria-label="Blast radius graph: the vulnerable package in the middle, dependency chains running out to your projects"></svg></div></section>
 <section id="v2" role="tabpanel" aria-labelledby="t2" class="hidden"><h2>Every chain, side by side</h2>
-<p class="lede">Project &rarr; installed directly &rarr; further down. Click a name to keep only its chains.<span id="cols-note"></span></p>
+<p class="lede">Each chain runs left to right, from a project to a package with a known flaw. A dark link from a project means the project installs that package directly. Click a name to keep only its chains.<span id="cols-note"></span></p>
 <div class="gwrap"><svg id="g2" role="img" aria-label="All chains from projects to packages with known flaws, in columns"></svg></div></section>
 <section id="v3" role="tabpanel" aria-labelledby="t3" class="hidden"><h2>If this package were compromised tomorrow, who is affected?</h2>
-<p class="lede">No known flaw needed: the __NDRILL__ most widely reached packages. Any other: <code>blast drill PACKAGE</code>.__DRILLSCOPE__</p>
+<p class="lede">No known flaw needed. Here are __NDRILL__ examples, ranked by how many projects reach them and how closely__DRILLPIN__. Any other: <code>blast drill PACKAGE</code>.__DRILLSCOPE__</p>
 <div class="strip" id="a3" aria-live="polite"></div>
 <div class="chips" id="chips3" role="group" aria-label="Packages to drill"></div><p style="margin:0 0 8px"><button class="plain" id="replay">Replay the spread</button></p>
 <div class="gwrap"><svg id="g3" role="img" aria-label="Incident drill: a package in the middle, the damage spreading out step by step to every project that reaches it"></svg></div></section>
@@ -331,20 +332,20 @@ document.getElementById('cols-note').textContent=D.shown_paths<D.total_paths?` D
  if(!D.nodes.length){svg.parentNode.insertAdjacentHTML('beforeend','<p class="note">No chains to draw.</p>');svg.remove();return}
  const nc=Math.max(...Object.keys(cols).map(Number))+1,CW=230,RH=26,PAD=20,TOP=44,rows=Math.max(...Object.values(cols).map(c=>c.length));
  const W=PAD*2+CW*nc,Hh=TOP+PAD+RH*rows;svg.setAttribute('viewBox',`0 0 ${W} ${Hh}`);svg.style.cssText=`width:${W}px;max-width:none;height:${Hh}px`; /* natural size: the wrapper scrolls sideways */
- const pos={};
- for(let c=0;c<nc;c++)el('text',{x:PAD+CW*c+8,y:26,class:'colhd'},svg).textContent=['Your project','Installed directly','Further down'][c]||'';
+ const pos={},pid=new Set(D.nodes.filter(n=>n.kind==='project').map(n=>n.id));
+ for(let c=0;c<nc;c++)el('text',{x:PAD+CW*c+8,y:26,class:'colhd'},svg).textContent=['Your project','Packages'][c]||'';
  Object.entries(cols).forEach(([c,ns])=>{ns.sort((a,b)=>a.label.localeCompare(b.label));ns.forEach((n,i)=>{pos[n.id]=[PAD+CW*c+8,TOP+RH*i+RH/2]})});
- const edges=D.edges.map(([a,b])=>{const[x1,y1]=pos[a],[x2,y2]=pos[b];return{a,b,e:el('path',{class:'edge',d:`M${x1+6},${y1} C${x1+CW/2},${y1} ${x2-CW/2+40},${y2} ${x2-6},${y2}`},svg)}});
+ const edges=D.edges.map(([a,b])=>{const[x1,y1]=pos[a],[x2,y2]=pos[b];const k='edge'+(pid.has(a)?' dir':'');return{a,b,k,e:el('path',{class:k,d:`M${x1+6},${y1} C${x1+CW/2},${y1} ${x2-CW/2+40},${y2} ${x2-6},${y2}`},svg)}});
  const nodes={};D.nodes.forEach(n=>{const[x,y]=pos[n.id],gg=el('g',{class:'node',transform:`translate(${x},${y})`},svg),s=n.sev;
   if(n.kind==='project')el('rect',{x:-7,y:-7,width:14,height:14,rx:2,fill:'var(--acc)'},gg);else el('circle',{r:n.adv?Math.min(5+Math.sqrt(n.adv)*1.4,13):5,fill:s?col(s):'var(--neu)'},gg);
   const t=el('text',{x:16,y:4},gg);t.textContent=cut(n.label,26);wire(gg,n.label+(s?`, worst ${sevName(s)}`:''),()=>pick2(n.id));nodes[n.id]={n,gg}});
  function pick2(id){const onp=D.paths.filter(p=>p.includes(id)),inn=new Set(onp.flat()),ek=new Set();onp.forEach(p=>{for(let i=0;i<p.length-1;i++)ek.add(p[i]+'>'+p[i+1])});
-  edges.forEach(x=>x.e.setAttribute('class','edge'+(ek.has(x.a+'>'+x.b)?' on':'')));Object.values(nodes).forEach(o=>o.gg.setAttribute('class','node'+(inn.has(o.n.id)?'':' dim')));
+  edges.forEach(x=>x.e.setAttribute('class',x.k+(ek.has(x.a+'>'+x.b)?' on':'')));Object.values(nodes).forEach(o=>o.gg.setAttribute('class','node'+(inn.has(o.n.id)?'':' dim')));
   const last=p=>col(D.nsev[p[p.length-1]]);
   dt.textContent=nodes[id].n.label;detail.innerHTML=`<p class="kick">${onp.length} drawn ${plural(onp.length,'chain','chains')}${onp.length>8?', first 8':''}</p>`+onp.slice(0,8).map(p=>chainHTML(p,last(p))).join('')}
 })();
 const pnote=t=>`<p class="mut" style="margin:0 0 6px">${t}</p>`;
-document.getElementById('plan').innerHTML=pnote('Targets are checked against the loaded advisory snapshot only. Run <code>blast diff --sync</code> on the upgraded lockfile before you merge it.')+(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} known ${plural(D.uncovered,'flaw is','flaws are')} not covered by any step.`):'')+(D.plan.length?
+document.getElementById('plan').innerHTML=pnote('Targets are checked against the loaded advisory snapshot only. Before you merge, run <code>blast diff OLD NEW --sync --fail-on-new</code> on the old and upgraded lockfiles. For current data, run <code>blast advisories sync</code> on your own store first.')+(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} known ${plural(D.uncovered,'flaw is','flaws are')} not covered by any step.`):'')+(D.plan.length?
  `<table class="fp"><tr><th>Package</th><th>Severity</th><th>Upgrade to</th><th class="n" title="the first number is what the loaded advisories show for that package alone; the larger one depends on the new release dropping vulnerable dependencies">Could clear</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
   return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td>${badge(s.worst)}</td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to)+(newer(s.package,nm,s.upgrade_to)?`<small>${esc(newer(s.package,nm,s.upgrade_to).note)}</small>`:''):esc(s.role==='direct dependency'?'direct dependency':'parent package')}</td><td class="n">${s.own}${s.downstream?`<small>up to ${s.own+s.downstream} if the new release drops its old dependencies</small>`:''}</td></tr>`}).join('')+'</table>'
  :(D.uncovered?'<p>The plan found no upgrade that covers '+D.uncovered+' known '+plural(D.uncovered,'flaw','flaws')+'.</p>':'<p>No known flaws found.</p>'));
@@ -478,7 +479,8 @@ def _build(store: Store, project: str | None, min_severity: str | None, max_node
     return (
         TEMPLATE.replace("__SUBTITLE__", html.escape(sub))
         .replace("__CYPHER__", analysis.EXPOSURE_CYPHER.strip().replace("<", "&lt;"))
-        .replace("__NDRILL__", str(len(data["drills"])))
+        .replace("__NDRILL__", str(sum(not d["pinned"] for d in drills)))
+        .replace("__DRILLPIN__", "".join(f", plus the {html.escape(d['id'].split(':', 1)[-1])} example" for d in drills if d["pinned"]))
         .replace("__DRILLSCOPE__", html.escape(f" This tab covers every project in the workspace, not only {project}.") if project else "")
         .replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
     )
