@@ -12,7 +12,7 @@
 
 ## Project description (paste into "About the project"; the ### headings are Devpost's suggested template, not separate fields)
 
-Say a library like `debug` is compromised tomorrow. (It happened in September 2025: attackers published malicious versions of `debug`, one of the most downloaded JavaScript libraries.) Which of your projects use it, even if none installs it directly? `blast drill npm:debug` answers in one command, before any advisory exists.
+Say a library like `debug` is compromised tomorrow. (It happened in September 2025: attackers published `debug@4.4.2`, a malicious release of one of the most downloaded JavaScript libraries. The demo does not hold that version, so it imagines that every version of `debug` is compromised.) Which of your projects use it, even if none installs it directly? `blast drill npm:debug` answers in one command, before any advisory exists.
 
 ### Inspiration
 If you keep several projects, the useful security questions cover all of them. Which of my projects does this flaw reach? Which upgrade would help most? Will this lockfile change make things worse? These are questions about connections, so a graph database fits. Relate runs inside the application as a single file, with no server and no signup.
@@ -25,7 +25,7 @@ To do that, Blast loads the lockfiles you have (npm, uv, Poetry, pinned `require
 Tools such as `npm audit`, `pip-audit` and Dependabot check one project at a time. Blast uses the same kind of public data, but looks at all your projects together. That is what lets it show which problems your projects share, and which single upgrade helps several of them at once. It needs no server and no extra setup.
 
 - **Which upgrades matter most?** `blast fix` suggests the upgrades that could clear the most serious problems first. In the demo, four steps could clear about two thirds of all exposures. It also uses the other projects as evidence: `legacy-build` already runs `express@4.22.3` with no advisory matches under it in the loaded snapshot, so the plan says so next to the express step. `--prod-only` leaves out what only dev tools pull in. Blast cannot check that a new release drops a vulnerable dependency, or that a project can install it, and says so.
-- **Does a lockfile change make things worse?** `blast diff` compares a candidate lockfile with the current one. The demo candidate removes 23 findings and adds 36, most of them in `axios`. With `--fail-on-new` a confirmed new finding exits 1 and an incomplete check exits 2, with the new finding taking precedence, so CI can block the change. Without the flag it exits 0. When it cannot check everything, such as versions the advisory feed never covered, it says "inconclusive" instead of passing.
+- **Does a lockfile change make things worse?** `blast diff` compares a candidate lockfile with the current one. The demo candidate removes 23 findings and adds 36, most of them in `axios`. With `--fail-on-new` a confirmed new finding exits 1 and an incomplete check exits 2, with the new finding taking precedence, so CI can block the change. Without the flag a finished comparison exits 0. A missing advisory feed, a bad input or a failed sync always exits 2. When it cannot check everything, such as versions the advisory feed never covered, it says "inconclusive" instead of passing.
 - **Can a coding agent ask first?** An MCP server lets an agent run the drill, check a package, or ask about a candidate lockfile before it commits. The answer is pass, fail or inconclusive. We point judges at its read-only mode, which cannot change the store.
 
 The command line also answers which projects share a vulnerable package (`blast shared`), why a project is exposed (`blast why`), and which packages are most concentrated (`blast spof`). `blast viz` writes an offline page that shows the answers as a picture.
@@ -53,7 +53,7 @@ Blast knows only the advisories it has loaded, and it matches by version, not by
 **What we use from Relate** (Apache-2.0)
 - The Python package `relate-db` (tested with 1.5.0; we accept any 1.x from 1.5.0).
 - A single-file store: the whole graph is one file in the repo.
-- Relate's Cypher engine: paths of any length, Cypher 25's `SHORTEST` pattern for the shortest chain, batched loading (`UNWIND`/`MERGE`) and indexes.
+- Relate's Cypher engine: variable-length paths up to 64 hops, Cypher 25's `SHORTEST` pattern for the shortest chain, batched loading (`UNWIND`/`MERGE`) and indexes.
 - Opening the file read-only, so the AI-assistant tools cannot change it.
 - Blast ships its own MCP server, built for dependency questions. It does not use Relate's MCP server.
 

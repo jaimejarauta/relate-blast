@@ -25,14 +25,15 @@ flowchart LR
 Three words first:
 - **Lockfile:** the file that lists every package version a project installs, such as `package-lock.json` or `uv.lock`.
 - **Advisory:** a public notice that some versions of a package have a security problem.
-- **Exposure:** one advisory that reaches one of your projects, directly or through other packages.
+- **Exposure:** one advisory that reaches one of your projects through one package version, directly or through other packages.
 
-**Where the security data comes from:** [OSV.dev](https://osv.dev), a free, open database of known security problems in open-source packages, run by Google. It gathers advisories from GitHub (GHSA), the Python packaging community (PYSEC) and the Rust community (RustSec). Blast uses a saved copy, and `blast advisories sync` fetches the latest.
+**Where the security data comes from:** [OSV.dev](https://osv.dev), a free, open database of security advisories for open-source packages, run by Google. It gathers advisories from GitHub (GHSA), the Python packaging community (PYSEC) and the Rust community (RustSec). Blast uses a saved copy, and `blast advisories sync` fetches the latest.
 
 Blast puts the lockfiles of all your projects into one graph and links it to the advisories. The demo uses five projects built from real lockfiles.
 
 1. **A package turns out to be unsafe. Which of my projects use it?**
-   - Command: `blast drill npm:debug`, for a library like `debug` (in September 2025 attackers published malicious versions of it).
+   - Command: `blast drill npm:debug`, for a library like `debug`. In September 2025 attackers published a malicious release, `debug@4.4.2`.
+   - The demo does not hold that version, so it imagines that every version of `debug` is compromised.
    - Demo answer: 3 of 5 projects use `debug`, none of them directly.
    - It also shows the chain, for example `webshop -> express -> debug`.
    - With this, you see at once every project an unsafe package reaches, even when no project installs it directly.
@@ -43,7 +44,7 @@ Blast puts the lockfiles of all your projects into one graph and links it to the
    - With this, you know which upgrades to do first.
 3. **Will this change make things worse?**
    - Command: `blast diff OLD NEW`
-   - Demo answer: a proposed update for `webshop` removes 23 problems and adds 36.
+   - Demo answer: a proposed update for `webshop` removes 23 findings and adds 36. A finding is one advisory on one package version.
    - With `--fail-on-new`, the command fails, so your automatic checks can block the change.
    - With this, you can check a dependency update before you merge it.
 
@@ -63,11 +64,11 @@ Tools like `npm audit` and Dependabot answer these questions one project at a ti
 
 - **Projects stay separate.** Every "depends on" link records which project it belongs to, so one project's packages never mix with another's.
 - **Queries.** Blast asks the graph questions in Cypher, Neo4j's query language. The main ones:
-  - follow chains of any length from an advisory back to the projects it reaches;
+  - follow chains of up to 64 steps from an advisory back to the projects it reaches;
   - find the shortest chain to each project, for the "which projects use it" answer;
   - load all lockfiles in batches.
 - **Safe to share.** Several programs can read the file at once; the AI-assistant tool opens it read-only.
-- **See for yourself.** [docs/CYPHER.md](docs/CYPHER.md) lists every query, `blast cypher` prints them, and `blast query "MATCH ..."` runs your own read-only query.
+- **See for yourself.** [docs/CYPHER.md](docs/CYPHER.md) lists the main queries, `blast cypher` prints them, and `blast query "MATCH ..."` runs your own read-only query.
 
 ## Quickstart
 
@@ -84,7 +85,8 @@ blast viz -o blast.html && open blast.html     # the interactive graph (xdg-open
 ```
 
 The viewer is an interactive picture of the graph:
-- It has three tabs: Blast radius, All chains and Incident drill. Each gives the answer in one sentence next to the picture.
+- It has three tabs: Blast radius, All chains and Incident drill. Blast radius and Incident drill give the answer in one sentence next to the picture. All chains has a short guide on how to read it.
+- Incident drill offers ranked example packages. `blast drill` covers any other.
 - Pick a package, then click a project to see how the package reaches it and what to upgrade.
 - On big graphs, the All chains tab may not draw every chain.
 - A ready-made copy is in `docs/blast-demo.html`.
@@ -99,7 +101,7 @@ To run the tests: `pip install -e '.[dev]' && pytest -q`.
 |---|---|
 | `blast drill PKG` | Treats a package as compromised and lists every project that reaches it. |
 | `blast fix` | Prints an upgrade plan, the steps that clear the most serious exposures first. |
-| `blast diff OLD NEW` | Compares two lockfiles. With `--fail-on-new`, a confirmed new finding exits 1, and otherwise an incomplete check exits 2. Without it, both exit 0. |
+| `blast diff OLD NEW` | Compares two lockfiles. With `--fail-on-new`, a confirmed new finding exits 1, and otherwise an incomplete check exits 2. Without it, a finished comparison exits 0. A missing advisory feed, a bad input or a failed sync always exits 2. |
 | `blast exposure` | Lists each exposure with its chain. `--prod-only` leaves out what only dev tools pull in. |
 | `blast shared` | Lists vulnerable versions that several projects share. |
 | `blast why PKG` | Prints the shortest chain from each project to a package. |
@@ -155,7 +157,7 @@ Example: on the demo candidate lockfile, `check_lockfile_change` answers "fail",
 
 - **It checks versions, not code.** "Affected" means an unsafe version is installed. Blast does not check whether your code uses the unsafe part.
 - **It only knows the advisories it has loaded.** The numbers above use the advisories saved on 2026-11-29. Newer problems are missed until you run `blast advisories sync`.
-- **Suggested upgrades are checked against those saved advisories only.** For example, a problem found later also affects lodash 4.18.0, the version the demo suggests, so upgrade to 4.18.1. Before you merge, run `blast diff OLD NEW --sync --fail-on-new` on your old and new lockfiles. It is a check, not a proof.
+- **Suggested upgrades are checked against those saved advisories only.** For example, a problem found later also affects lodash 4.18.0, the version the demo suggests, so upgrade to 4.18.1. Before you merge, run `blast diff OLD NEW --sync --fail-on-new` on your old and new lockfiles. For current data, run `blast advisories sync` on your own store first. It is a check, not a proof.
 - **The upgrade plan is a good guess, not the best possible one.** It assumes a new release drops the unsafe package, and it does not check that your project can install it.
 - **Chain length.** Blast follows chains of up to 64 steps, counted from a direct dependency.
 - **Unclear results are reported.** When `blast diff` cannot check everything, for example a version without an exact pin, it says "inconclusive" instead of passing.
