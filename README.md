@@ -1,6 +1,6 @@
 # Blast
 
-Blast shows which of your projects a vulnerable or compromised package reaches, and through which dependencies, before you change anything.
+Blast tells you which of your projects use a package with a known security problem.
 It is for a developer, or a coding agent working for one, who maintains several projects.
 
 - Demo video (1:27): https://youtu.be/iGBpko4YfHo. The video shows lodash 4.18.0, the target from the bundled snapshot; the safe version is 4.18.1.
@@ -8,6 +8,15 @@ It is for a developer, or a coding agent working for one, who maintains several 
 - Repository: https://github.com/jaimejarauta/relate-blast
 
 Built for the Relate by Neo4j hackathon. No language model, API key or server is involved.
+
+```mermaid
+flowchart LR
+    A[Your projects' lockfiles] --> G[(Relate graph)]
+    B[Security advisories] --> G
+    G --> Q1[Which projects are affected?]
+    G --> Q2[Which upgrade fixes the most?]
+    G --> Q3[Does this change add new risks?]
+```
 
 ![Blast radius view: the vulnerable package in the centre, dependency chains running out to the project](docs/shots/02-upgrade-path.png)
 
