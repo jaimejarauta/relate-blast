@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Blast: which of your projects does a bad package reach?</title>
+<title>Blast: which of your projects use a package with a known security problem?</title>
 <style>
 /* Plain paper, dark ink, one teal accent. Severity is a light-to-dark ramp and is always written out as a word. */
 :root{--bg:#fbfaf8;--panel:#f2f0eb;--line:#dcd8cf;--fg:#1d2024;--mut:#5a5f66;--acc:#0a6b5e;--edge:#bdb8ad;--neu:#8d9096;
@@ -70,7 +70,7 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 .rip{opacity:0;transition:opacity .45s}.rip.in{opacity:1}.edge.rip.in{opacity:.8}.pulse{fill:none;stroke:var(--acc);stroke-width:1.5}
 @media (prefers-reduced-motion:reduce){.rip{transition:none}}
 </style></head><body>
-<header><div class="wrap"><h1>Blast</h1><p>Which of your projects does a bad package reach? Answered from all your lockfiles at once.</p></div></header>
+<header><div class="wrap"><h1>Blast</h1><p>Which of your projects use a package with a known security problem? One answer for all your projects at once.</p></div></header>
 <div class="tabs"><div class="wrap" role="tablist" aria-label="Views"><button id="t1" role="tab" aria-selected="true" aria-controls="v1">Blast radius</button><button id="t2" role="tab" aria-selected="false" aria-controls="v2" tabindex="-1">All chains</button><button id="t3" role="tab" aria-selected="false" aria-controls="v3" tabindex="-1">Incident drill</button></div></div>
 <main class="wrap"><div>
 <section id="v1" role="tabpanel" aria-labelledby="t1"><h2>Which of your projects does this package reach?</h2>
@@ -86,7 +86,7 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:600}
 <div class="chips" id="chips3" role="group" aria-label="Packages to drill"></div><p style="margin:0 0 8px"><button class="plain" id="replay">Replay the spread</button></p>
 <div class="gwrap"><svg id="g3" role="img" aria-label="Incident drill: a package in the middle, the damage spreading out step by step to every project that reaches it"></svg></div></section>
 <div class="legend" id="legend" aria-label="Legend">
-<span data-for="12"><span class="sev"><i style="background:var(--LOW)"></i>Low</span><span class="sev"><i style="background:var(--MODERATE)"></i>Moderate</span><span class="sev"><i style="background:var(--HIGH)"></i>High</span><span class="sev"><i style="background:var(--CRITICAL)"></i>Critical</span></span>
+<span data-for="2"><span class="sev"><i style="background:var(--LOW)"></i>Low</span><span class="sev"><i style="background:var(--MODERATE)"></i>Moderate</span><span class="sev"><i style="background:var(--HIGH)"></i>High</span><span class="sev"><i style="background:var(--CRITICAL)"></i>Critical</span></span>
 <span><i class="sw sq"></i> project</span>
 <span data-for="12"><i class="sw" style="background:var(--neu)"></i> no known flaw</span>
 <span data-for="3"><i class="sw ink"></i> compromised</span>

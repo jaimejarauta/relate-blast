@@ -2,7 +2,7 @@
 
 **Project title:** Blast
 
-**Tagline (short):** See which of your projects a bad package reaches, before you change anything.
+**Tagline (short):** See which of your projects use a package with a known security problem.
 
 **Challenge / category:** none (open-ended; "Context, connected")
 
