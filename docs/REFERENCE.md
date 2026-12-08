@@ -134,3 +134,27 @@ incident_drill("npm:braces")
 ## What the tests cover
 
 The tests cover the parsers on real lockfiles, version ranges, path and diamond logic, the fix plan, the diff, shared exposure, the viewer, reopened-advisory targets, no-fix reporting, the MCP read-only guard, the gate's inconclusive cases (workspaces, platform branches, host markers, uncovered versions), PEP 440 ordering, feed-to-viewer escaping, path-query speed on shared chains, and four concurrent processes on one store.
+
+## Relate features used, in detail
+
+The README gives the short version. This is the full list.
+
+[Relate](https://relatedb.ai) is Neo4j's embedded graph database: it runs inside the program and keeps the graph in one file.
+
+- **The store.** `data/blast.rl` is the persistent Relate store, committed to the repository (0.7 MB). It needs no server, and you can copy it, commit it or hand it to an agent.
+- **The graph.** 5 projects, 765 package versions, 2,145 dependency edges, 226 advisories and 177 advisory-to-package links, in this shape:
+
+  ```
+  (Project)-[:DIRECT {dev}]->(Package)-[:DEPENDS_ON {project}]->(Package)<-[:AFFECTS {fixed}]-(Advisory)
+  ```
+
+- **Project-scoped edges.** Each dependency edge carries its project name, so one project's dependency tree cannot leak into another's.
+- **Queries.** Cypher is the Neo4j query language. Blast uses:
+  - variable-length paths, `[:DEPENDS_ON*0..63 {project: ...}]`, walked backwards from each advisory, so the search starts at a few nodes rather than the whole graph;
+  - `UNION ALL` and `CALL` subqueries, `nodes(path)`, list comprehensions, and `OPTIONAL MATCH` with `collect`;
+  - a Cypher 25 `SHORTEST 1` quantified path pattern with a per-hop `WHERE` for the drill, so Relate returns one shortest chain per project;
+  - batched `UNWIND ... MERGE` loads and range indexes.
+- **Python binding.** `pip install relate-db`. The MCP query tool opens the store with `read_only=True`, and Relate itself rejects writes.
+- **Sharing the file.** Blast opens the file for each call and closes it. It retries for up to 10 seconds if another process holds it. Four concurrent processes worked in our tests. An open and close takes about 4 ms on the author's Apple-silicon Mac (median of 50); other machines will differ.
+- **See the queries.** [docs/CYPHER.md](docs/CYPHER.md) lists them, `blast cypher` prints them, and `blast query "MATCH ..."` runs read-only Cypher. You can also open `data/blast.rl` with the `relate` command line tool.
+

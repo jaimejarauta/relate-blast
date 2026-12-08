@@ -1,9 +1,9 @@
 # Blast
 
 Blast tells you which of your projects use a package with a known security problem.
-It is for a developer, or a coding agent working for one, who maintains several projects.
+It is built for developers, or the AI coding assistants working with them, who look after several projects and have to manage many different libraries.
 
-- Demo video (1:27): https://youtu.be/iGBpko4YfHo. The video shows lodash 4.18.0, the target from the bundled snapshot; the safe version is 4.18.1.
+- Demo video (1:27): https://youtu.be/iGBpko4YfHo. It shows the three questions below on five demo projects, then how to run Blast.
 - Live viewer, no install: https://jaimejarauta.github.io/relate-blast/blast-demo.html
 - Repository: https://github.com/jaimejarauta/relate-blast
 
@@ -22,39 +22,47 @@ flowchart LR
 
 ## What it answers
 
-Blast reads lockfiles into one graph. A lockfile is the file that pins every package version a project installs, such as `package-lock.json` or `uv.lock`. It then joins the graph with advisories from [OSV.dev](https://osv.dev). An advisory is a public record of which versions of a package have a known flaw. An exposure is one advisory that reaches one project through one package version, directly or through other packages.
+Three words first:
+- **Lockfile:** the file that lists every package version a project installs, such as `package-lock.json` or `uv.lock`.
+- **Advisory:** a public notice that some versions of a package have a security problem. Blast reads them from [OSV.dev](https://osv.dev).
+- **Exposure:** one advisory that reaches one of your projects, directly or through other packages.
 
-The demo uses five projects built from real npm, uv and Cargo lockfiles, and a snapshot of 226 advisories taken on 2026-11-29.
+Blast puts the lockfiles of all your projects into one graph and links it to the advisories. The demo uses five projects built from real lockfiles and 226 advisories saved on 2026-11-29.
 
-1. **If this package were compromised tomorrow, which projects would it reach?**
-   `blast drill npm:braces`: 3 of 5 projects reach `braces`, none directly. Each is two hops below a direct dependency, for example `webshop -> mocha@8.0.1 -> chokidar@3.3.1 -> braces@3.0.3`. No advisory is needed.
-2. **Which upgrades help most?**
-   `blast fix`: four upgrades could clear 142 of the 208 exposures. Two of them, `express` and `lodash`, each help several projects, because `webshop` and `admin-portal` share one `express@4.17.1` node and three projects share one `lodash@4.17.15` node.
-3. **Will this lockfile change make things worse?**
-   `blast diff`: the candidate lockfile for `webshop` removes 23 findings and adds 36, 27 of them on `axios`. A finding is one advisory on one package version. With `--fail-on-new` the command exits 1, so CI (the checks that run on each change) can block it.
+1. **A package turns out to be unsafe. Which of my projects use it?**
+   - Command: `blast drill npm:braces`
+   - Demo answer: 3 of 5 projects use `braces`, none of them directly.
+   - It also shows the chain, for example `webshop -> mocha -> chokidar -> braces`.
+2. **Which upgrades fix the most?**
+   - Command: `blast fix`
+   - Demo answer: four upgrades could clear 142 of the 208 exposures.
+   - Two of them (`express`, `lodash`) help several projects at once, because those projects share the same package version.
+3. **Will this change make things worse?**
+   - Command: `blast diff OLD NEW`
+   - Demo answer: a proposed update for `webshop` removes 23 problems and adds 36.
+   - With `--fail-on-new`, the command fails, so your automatic checks can block the change.
 
-Per-project scanners such as `npm audit` and Dependabot answer these one repository at a time. Blast does not find more flaws than they do. It uses overlapping public data and matches by package version. What it adds is one graph for all your projects. [docs/REFERENCE.md](docs/REFERENCE.md) compares the two in a table.
+Tools like `npm audit` and Dependabot answer these questions one project at a time. Blast does not find more problems than they do. What it adds is one view across all your projects. [docs/REFERENCE.md](docs/REFERENCE.md) compares them.
 
 ## How it uses Relate
 
-[Relate](https://relatedb.ai) is Neo4j's embedded graph database: it runs inside the program and keeps the graph in one file.
+[Relate](https://relatedb.ai) is Neo4j's embedded graph database. It runs inside the program and keeps the whole graph in one file.
 
-- **The store.** `data/blast.rl` is the persistent Relate store, committed to the repository (0.7 MB). It needs no server, and you can copy it, commit it or hand it to an agent.
-- **The graph.** 5 projects, 765 package versions, 2,145 dependency edges, 226 advisories and 177 advisory-to-package links, in this shape:
+- **One file.** `data/blast.rl` holds the graph (0.7 MB) and is committed to the repo. No server needed: you can copy it, commit it or give it to an AI assistant.
+- **What is in it.** 5 projects, 765 package versions, 2,145 "depends on" links and 226 advisories.
+- **How it is connected.** A project points to the packages it uses. Each package points to the packages it needs. Each advisory points to the package versions it affects.
 
   ```
-  (Project)-[:DIRECT {dev}]->(Package)-[:DEPENDS_ON {project}]->(Package)<-[:AFFECTS {fixed}]-(Advisory)
+  (Project)-[:DIRECT]->(Package)-[:DEPENDS_ON]->(Package)<-[:AFFECTS]-(Advisory)
   ```
 
-- **Project-scoped edges.** Each dependency edge carries its project name, so one project's dependency tree cannot leak into another's.
-- **Queries.** Cypher is the Neo4j query language. Blast uses:
-  - variable-length paths, `[:DEPENDS_ON*0..63 {project: ...}]`, walked backwards from each advisory, so the search starts at a few nodes rather than the whole graph;
-  - `UNION ALL` and `CALL` subqueries, `nodes(path)`, list comprehensions, and `OPTIONAL MATCH` with `collect`;
-  - a Cypher 25 `SHORTEST 1` quantified path pattern with a per-hop `WHERE` for the drill, so Relate returns one shortest chain per project;
-  - batched `UNWIND ... MERGE` loads and range indexes.
-- **Python binding.** `pip install relate-db`. The MCP query tool opens the store with `read_only=True`, and Relate itself rejects writes.
-- **Sharing the file.** Blast opens the file for each call and closes it. It retries for up to 10 seconds if another process holds it. Four concurrent processes worked in our tests. An open and close takes about 4 ms on the author's Apple-silicon Mac (median of 50); other machines will differ.
-- **See the queries.** [docs/CYPHER.md](docs/CYPHER.md) lists them, `blast cypher` prints them, and `blast query "MATCH ..."` runs read-only Cypher. You can also open `data/blast.rl` with the `relate` command line tool.
+- **Projects stay separate.** Every "depends on" link records which project it belongs to, so one project's packages never mix with another's.
+- **Queries.** Blast asks the graph questions in Cypher, Neo4j's query language. The main ones:
+  - follow chains of any length from an advisory back to the projects it reaches;
+  - find the shortest chain to each project, for the "which projects use it" answer;
+  - load all lockfiles in batches.
+- **Safe to share.** Several programs can read the file at once; the AI-assistant tool opens it read-only.
+- **See for yourself.** [docs/CYPHER.md](docs/CYPHER.md) lists every query, `blast cypher` prints them, and `blast query "MATCH ..."` runs your own read-only query.
 
 ## Quickstart
 
