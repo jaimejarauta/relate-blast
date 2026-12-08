@@ -4,7 +4,7 @@ When one package is vulnerable, which of your projects does it reach? Blast read
 
 2
 00:00:10,467 --> 00:00:16,567
-Here, lodash reaches three of these five projects, and the fix sits right beside it: the upgrade to make.
+Here, lodash reaches three of these five projects, and the snapshot result 4.18.0 sits right beside it; the safe version is 4.18.1.
 
 3
 00:00:17,017 --> 00:00:23,423

@@ -14,6 +14,8 @@
 
 Say `braces` is compromised tomorrow. Which of your projects does it reach, and through what? `blast drill npm:braces` answers in one command, before any advisory exists.
 
+The demo video shows lodash 4.18.0, the target from the bundled snapshot; the safe version is 4.18.1.
+
 ### Inspiration
 If you keep several projects, the useful security questions cover all of them. Which of my projects does this flaw reach? Which upgrade would help most? Will this lockfile change make things worse? These are questions about connections, so a graph database fits. Relate runs inside the application as a single file, with no server and no signup.
 

@@ -2,7 +2,7 @@
 
 Blast loads the lockfiles you have into one local graph, so you can see which projects a bad package reaches before you change anything. A lockfile is the file that pins every package version a project installs. The graph is a single [Relate](https://relatedb.ai) file (Neo4j's embedded graph database), and Blast joins it with public advisories from OSV. It ships as a command line tool, an offline HTML viewer and an MCP server, so a coding agent can ask before it edits a lockfile.
 
-Demo video (1:27): https://youtu.be/iGBpko4YfHo
+Demo video (1:27): https://youtu.be/iGBpko4YfHo. The video shows lodash 4.18.0, the target from the bundled snapshot; the safe version is 4.18.1.
 
 Live viewer, no install: https://jaimejarauta.github.io/relate-blast/blast-demo.html
 
@@ -33,7 +33,7 @@ The graph has this shape:
 
 - **Python binding.** `pip install relate-db`. The MCP query tool opens the store with `read_only=True`, and Relate itself rejects writes.
 
-- **Inspect the store yourself.** The main queries are in [docs/CYPHER.md](docs/CYPHER.md). The viewer prints the exposure query. `blast query "MATCH ..."` runs any Cypher. You can also open `data/blast.rl` with the `relate` command line tool.
+- **Inspect the store yourself.** The main queries are in [docs/CYPHER.md](docs/CYPHER.md). The viewer prints the exposure query. `blast query "MATCH ..."` runs read-only Cypher. You can also open `data/blast.rl` with the `relate` command line tool.
 
 ## Quickstart
 
