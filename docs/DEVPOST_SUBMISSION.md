@@ -71,20 +71,31 @@ Blast knows only the advisories it has loaded, and it matches by version, not by
 **Timing:** the project was started on 2026-11-29, inside the contest period. No earlier code is reused.
 
 ## Try it (paste into the description)
-Run these from a fresh clone. The comments show what you should see.
+It takes about two minutes and runs offline after the install. You need Python 3.11 or newer (tested with 3.12). The graph is already built.
 
+**1. Install**
 ```bash
 git clone https://github.com/jaimejarauta/relate-blast && cd relate-blast
-uv sync --frozen && . .venv/bin/activate   # locked install for macOS/Linux; tested with Python 3.12, relate-db 1.5.0, mcp 1.30.0
+uv sync --frozen && . .venv/bin/activate
 # without uv: python3 -m venv .venv && . .venv/bin/activate && pip install -e .
-blast drill npm:debug           # three of the five projects use it, none directly
-blast shared                    # the vulnerable versions that several projects share
-blast fix --limit 4             # the first upgrade steps; they could clear most exposures if the new releases drop the vulnerable dependencies
-blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # what the candidate lockfile adds and removes
-blast --db demo-rebuild.rl demo # rebuild the graph from the bundled lockfiles into a fresh file
 ```
 
-The committed store, `data/blast.rl`, is already built and works offline. Scan your own projects into your own file with `blast --db my.rl scan DIR`, not into the committed one. The only network calls are `blast advisories sync`, which sends the ecosystem, name and version of each stored package to osv.dev, and `blast diff --sync`, which sends the candidate versions the feed has not checked yet. Lockfiles outside the checkout are stored as absolute paths in a store you build, and `run_cypher` can return them, so do not share it.
+**2. Ask the three questions**
+```bash
+blast drill npm:debug     # which projects use debug? 3 of 5, none directly
+blast fix --limit 4       # which upgrades remove the most problems?
+blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/package-lock.json   # does this update add problems? it adds 36 and removes 23
+```
+
+**3. See it as a picture**
+```bash
+blast viz -o blast.html && open blast.html
+```
+
+**Good to know**
+- Everything above uses the graph file in the repo, `data/blast.rl`. To try your own projects, use a new file: `blast --db my.rl scan YOUR_FOLDER`.
+- Only two commands go online: `blast advisories sync` and `blast diff --sync`. They send package names and versions to osv.dev.
+- A graph you build from your own projects stores the paths of your lockfiles, so don't share that file.
 
 ## Screenshots to upload
 `docs/shots/01-blast-radius.png`, `docs/shots/02-upgrade-path.png`, `docs/shots/03-shared-lodash.png`, and `docs/shots/04-incident-drill.png`.
