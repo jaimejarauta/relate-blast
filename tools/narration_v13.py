@@ -1,9 +1,9 @@
-"""Narration for the v12 demo video: an animated opening, the viewer re-recorded live, the terminal shots with callouts,
+"""Narration for the v13 demo video (v12 plus the All chains tab): an animated opening, the viewer recorded live, the terminal shots with callouts,
 a plain MCP explanation, and title and end cards.
 NARR = {shot: [(spoken text with phoneme overrides for the TTS, caption)]}, in screen order. Read by tools/tts_kokoro.py and
-tools/make_video_v12.py. One idea per caption, at most about three words a second on screen."""
+tools/make_video_v13.py. One idea per caption, at most about three words a second on screen."""
 VOICE, SPEED, TRIM = "af_heart", 0.96, True
-PAUSES = (0.6, 0.4, 0.6)  # silence before a shot's first sentence, between sentences, after the last one
+PAUSES = (0.5, 0.3, 0.4)  # silence before a shot's first sentence, between sentences, after the last one
 B = "[Blast](/blˈæst/)"; L = "[lodash](/lˈOdæʃ/)"; M = "[MCP](/ˌɛmsˌipˈi/)"
 NARR = {
     "intro": [
@@ -23,14 +23,18 @@ NARR = {
          "Three of our five projects use it."),
     ],
     "other": [
-        ("Pick another package, and the picture changes. Pillow reaches just one project.",
-         "Pick another package, and the picture changes. Pillow reaches just one project."),
+        ("Pick another package, and the picture changes: pillow reaches one project.",
+         "Pick another package, and the picture changes: pillow reaches one project."),
     ],
     "chain": [
         ("Some packages come in through other packages.",
          "Some packages come in through other packages."),
         (f"{B} shows the chain that brings it in, step by step.",
          "Blast shows the chain that brings it in, step by step."),
+    ],
+    "allchains": [
+        ("This tab shows every project's chains to a risky package, all at once.",
+         "This tab shows every project's chains to a risky package, all at once."),
     ],
     "fixtile": [
         ("Now let's see which upgrade fixes the most.",

@@ -2,4 +2,4 @@
 Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 Source: https://freemusicarchive.org/music/Ketsa/cc-by-free-to-use-for-anything/where-dreams-drift/ (album "CC BY: Free To Use For Anything", Free Music Archive)
-Changes: the track is lowered, faded in and out, cut to the length of the video, ducked under the voice and mixed with it (tools/make_video_v10.py, v11, v12). v11 credits it on the end card; v12 shows the credit in the bottom-right corner for the last seconds.
+Changes: the track is lowered, faded in and out, cut to the length of the video, ducked under the voice and mixed with it (tools/make_video_v10.py, v11, v13). v11 credits it on the end card; v13 shows the credit in the bottom-right corner for the last seconds.

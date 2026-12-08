@@ -1,0 +1,107 @@
+1
+00:00:02,500 --> 00:00:06,626
+One package with a known security problem can hide in many projects.
+
+2
+00:00:06,926 --> 00:00:12,876
+Known security problems come from OSV.dev, a free, open database run by Google.
+
+3
+00:00:13,176 --> 00:00:17,176
+Blast reads all your projects at once and shows where it is.
+
+4
+00:00:18,076 --> 00:00:22,742
+Here we can see which projects use a package with a known security problem.
+
+5
+00:00:23,042 --> 00:00:26,435
+This one is lodash, a widely used JavaScript library.
+
+6
+00:00:26,735 --> 00:00:29,068
+Three of our five projects use it.
+
+7
+00:00:29,968 --> 00:00:34,158
+Pick another package, and the picture changes: pillow reaches one project.
+
+8
+00:00:35,058 --> 00:00:37,392
+Some packages come in through other packages.
+
+9
+00:00:37,692 --> 00:00:41,358
+Blast shows the chain that brings it in, step by step.
+
+10
+00:00:42,258 --> 00:00:46,592
+This tab shows every project's chains to a risky package, all at once.
+
+11
+00:00:47,492 --> 00:00:50,158
+Now let's see which upgrade fixes the most.
+
+12
+00:00:50,458 --> 00:00:53,792
+For lodash, this box shows the version to upgrade to.
+
+13
+00:00:54,692 --> 00:00:57,550
+One command ranks the upgrades for all projects.
+
+14
+00:00:58,658 --> 00:01:01,102
+Some upgrades help several projects at once.
+
+15
+00:01:02,458 --> 00:01:05,125
+Now let's check a code change before merging.
+
+16
+00:01:05,425 --> 00:01:08,758
+It fixes some problems, but it adds more new ones.
+
+17
+00:01:09,058 --> 00:01:12,392
+Most of the new ones come from a single package.
+
+18
+00:01:12,692 --> 00:01:16,025
+So the command fails, and the merge can be blocked.
+
+19
+00:01:16,925 --> 00:01:19,258
+Now let's see how to run it.
+
+20
+00:01:19,558 --> 00:01:22,558
+Download Blast and install it with these two commands.
+
+21
+00:01:22,858 --> 00:01:26,525
+Then open the page, rank the upgrades, or check a change.
+
+22
+00:01:27,425 --> 00:01:29,425
+We also built an MCP server.
+
+23
+00:01:29,725 --> 00:01:36,133
+MCP is an open standard that AI assistants, like Claude Code or Cursor, use to call tools.
+
+24
+00:01:37,033 --> 00:01:40,700
+So an assistant can ask Blast before it changes a package.
+
+25
+00:01:41,600 --> 00:01:45,600
+Here a test tool asks about lodash, the way an assistant would.
+
+26
+00:01:49,250 --> 00:01:54,250
+Blast tells you which of your projects use a package with a known security problem.
+
+27
+00:01:54,550 --> 00:01:58,458
+It is built on Relate, Neo4j's database in a single file.

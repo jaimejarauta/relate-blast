@@ -2,9 +2,11 @@ One package with a known security problem can hide in many projects. Known secur
 
 Here we can see which projects use a package with a known security problem. This one is lodash, a widely used JavaScript library. Three of our five projects use it.
 
-Pick another package, and the picture changes. Pillow reaches just one project.
+Pick another package, and the picture changes: pillow reaches one project.
 
 Some packages come in through other packages. Blast shows the chain that brings it in, step by step.
+
+This tab shows every project's chains to a risky package, all at once.
 
 Now let's see which upgrade fixes the most. For lodash, this box shows the version to upgrade to.
 

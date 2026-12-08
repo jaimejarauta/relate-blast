@@ -1,28 +1,29 @@
 #!/usr/bin/env python3
-"""Build docs/video/blast-demo-v12.mp4 (+ .srt, narration-v12.txt):
+"""Build docs/video/blast-demo-v13.mp4 (+ .srt, narration-v13.txt):
  - a title card, then an animated opening (one project, its packages, one with a known security problem, two more projects reaching it);
- - the real `blast viz` page, recorded live with real clicks (lodash, then pillow, then braces and its chain, then the lodash fix tile);
+ - the real `blast viz` page, recorded live with real clicks (lodash, then pillow, then braces and its chain, the All chains tab,
+   then the lodash fix tile);
  - terminal shots that run the real `blast` commands at build time;
  - the MCP Inspector shots, cut from the v10 render (build/v10/scenes/mcp.mp4, made by tools/make_video_v10.py) and held on their last frame;
  - an end card, with the music credit in the corner for the last seconds.
 Callouts (a small amber label with a leader line) point at the line, word or element they explain; they are timed so that each one
 stays up at least 2.5 s and one second per three words, and changes a little after the subtitle does, not with it.
-Voice: Kokoro (tools/tts_kokoro.py v12, cached in build/cache/tts). Music: "Where Dreams Drift" by Ketsa, CC BY 4.0.
+Voice: Kokoro (tools/tts_kokoro.py v13, cached in build/cache/tts). Music: "Where Dreams Drift" by Ketsa, CC BY 4.0.
 From the repo root (needs .venv, ffmpeg, the v10 MCP scene and the voice already synthesised):
-  uv run --with playwright python tools/make_video_v12.py"""
+  uv run --with playwright python tools/make_video_v13.py"""
 import os, re, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent; os.chdir(ROOT); sys.path.insert(0, str(ROOT / "tools"))
 os.environ["PATH"] = f"{ROOT / '.venv/bin'}:{os.environ['PATH']}"
-import narration_v12 as N
+import narration_v13 as N
 from playwright.sync_api import sync_playwright
 
 V10 = {"__file__": str(ROOT / "tools" / "make_video_v10.py")}  # reuse the v10 encoder, camera and cursor code without running its build
 exec(compile((ROOT / "tools" / "make_video_v10.py").read_text().rsplit("\nmain()", 1)[0], "make_video_v10.py", "exec"), V10)
 encoder, finish, wavlen, ts, cam_at, mid = (V10[k] for k in ("encoder", "finish", "wavlen", "ts", "cam_at", "mid"))
 
-B = ROOT / "build" / "v12"; V10["SC"] = B; OUT = ROOT / "docs" / "video"; MUSIC = OUT / "music" / "where-dreams-drift.mp3"
+B = ROOT / "build" / "v13"; V10["SC"] = B; OUT = ROOT / "docs" / "video"; MUSIC = OUT / "music" / "where-dreams-drift.mp3"
 W, H, FPS = 1920, 1080, 30
 LEAD, GAP, TAIL = N.PAUSES; WPS = 3.0; NOTE_MIN = 2.5
 AMBER, RED = "#f0a030", "#a3182b"  # the accent and the viewer's Critical colour
@@ -34,7 +35,7 @@ RUN = [("# download Blast", "git clone https://github.com/jaimejarauta/relate-bl
        ("# check a change before merging", "blast diff old/package-lock.json new/package-lock.json --fail-on-new")]
 
 # shot -> footage, in screen order. The viewer shots are one continuous live recording.
-SHOTS = {"title": ("card", 2.5), "intro": ("anim",), "who": ("viz",), "other": ("viz",), "chain": ("viz",), "fixtile": ("viz",),
+SHOTS = {"title": ("card", 2.0), "intro": ("anim",), "who": ("viz",), "other": ("viz",), "chain": ("viz",), "allchains": ("viz",), "fixtile": ("viz",),
          "fixterm": ("term", "fix"), "diff": ("term", "diff"), "run": ("term", "run"),
          "mcpA": ("clip", "mcp", 2.5, 5.9), "mcpB": ("clip", "mcp", 5.9, 8.6), "mcpC": ("clip", "mcp", 8.6, 13.45), "close": ("card", 0)}
 VIZ = [n for n, s in SHOTS.items() if s[0] == "viz"]
@@ -142,14 +143,16 @@ def viz_scene(br, tl, resolved):
     chip("pillow@9.5.0").click(); pg.wait_for_timeout(300)
     assert "1 of 5" in txt("#a1") and "ml-api" in txt("#detail"), "pillow no longer reaches only ml-api"
     chip("braces@2.3.2").click(); pg.wait_for_timeout(300); assert pg.locator("#detail .chain").count(), "braces no longer shows a chain"
+    c_t1, c_t2 = mid(pg.locator("#t1").bounding_box()), mid(pg.locator("#t2").bounding_box())
     c_fix = mid(pg.locator("#a1 .tile.fix").bounding_box()); pg.goto("about:blank"); pg.goto(html.as_uri()); pg.wait_for_timeout(900)
     t0 = tl[VIZ[0]]["start"]; T = lambda n, k: tl[n]["start"] - t0 + tl[n]["beats"][k]["t0"]; dur = sum(tl[n]["dur"] for n in VIZ)
     Top, Wide, Side, Tiles = (300, 0, 1340), (89, 120, 1742), (780, 120, 840), (330, 110, 900)
-    cams = [(0, Top), (T("who", 2) - 0.4, Wide), (T("chain", 1) - 0.4, Side), (T("fixtile", 0) - 0.4, Top), (T("fixtile", 1) - 0.4, Tiles)]
+    cams = [(0, Top), (T("who", 2) - 0.4, Wide), (T("chain", 1) - 0.4, Side), (T("allchains", 0) - 0.4, (89, 60, 1742)), (T("fixtile", 0) - 0.4, Top), (T("fixtile", 1) - 0.4, Tiles)]  # the All chains picture is tall
     click = lambda p: lambda: (pg.mouse.click(*p), pg.wait_for_timeout(300))
-    moves = [(T("other", 0), T("other", 0) + 0.8, c_pi), (T("chain", 0), T("chain", 0) + 0.8, c_br), (T("fixtile", 0), T("fixtile", 0) + 0.8, c_lo),
-             (T("fixtile", 1) - 0.2, T("fixtile", 1) + 0.6, c_fix)]
-    acts = [(T("other", 0) + 1.0, click(c_pi)), (T("chain", 0) + 1.0, click(c_br)), (T("fixtile", 0) + 1.0, click(c_lo))]
+    moves = [(T("other", 0), T("other", 0) + 0.8, c_pi), (T("chain", 0), T("chain", 0) + 0.8, c_br), (T("allchains", 0) - 0.4, T("allchains", 0) + 0.2, c_t2),
+             (T("fixtile", 0) - 0.3, T("fixtile", 0) + 0.2, c_t1), (T("fixtile", 0) + 0.4, T("fixtile", 0) + 1.0, c_lo), (T("fixtile", 1) - 0.2, T("fixtile", 1) + 0.6, c_fix)]
+    acts = [(T("other", 0) + 1.0, click(c_pi)), (T("chain", 0) + 1.0, click(c_br)), (T("allchains", 0) + 0.3, click(c_t2)),
+            (T("fixtile", 0) + 0.25, click(c_t1)), (T("fixtile", 0) + 1.1, click(c_lo))]
     for n in VIZ:  # each callout target is measured on the live page once its camera has settled
         for a, _, k in tl[n]["notes"]:
             for i, c in enumerate(CALL[(n, k)]):
@@ -307,9 +310,9 @@ def assemble(br, tl, total, resolved):
     oi = sum([["-i", o[2]] for o in ovs], []); chain, last = [], "0:v"
     for i, (a, z, _) in enumerate(ovs): chain.append(f"[{last}][{i + 2}:v]overlay=enable='between(t,{a:.3f},{z:.3f})'[v{i}]"); last = f"v{i}"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", B / "silent.mp4", "-i", B / "mix.wav", *oi, "-filter_complex", ";".join(chain), "-map", f"[{last}]", "-map", "1:a",
-                    "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", OUT / "blast-demo-v12.mp4"], check=True)
-    (OUT / "blast-demo-v12.srt").write_text("\n".join(f"{i + 1}\n{ts(a)} --> {ts(b)}\n{c}\n" for i, (a, b, c, _) in enumerate(caps)))
-    (OUT / "narration-v12.txt").write_text("\n\n".join(" ".join(c for _, c in beats) for beats in N.NARR.values()) + "\n")
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", OUT / "blast-demo-v13.mp4"], check=True)
+    (OUT / "blast-demo-v13.srt").write_text("\n".join(f"{i + 1}\n{ts(a)} --> {ts(b)}\n{c}\n" for i, (a, b, c, _) in enumerate(caps)))
+    (OUT / "narration-v13.txt").write_text("\n\n".join(" ".join(c for _, c in beats) for beats in N.NARR.values()) + "\n")
 
 
 def main():
