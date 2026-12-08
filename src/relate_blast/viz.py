@@ -21,7 +21,7 @@ MAX_FOCUS_PATHS = 40
 MAX_DRILLS = 12  # packages offered in the incident-drill ripple
 DRILL_DEFAULT = "npm:braces"
 # advisories known to be newer than data/osv-snapshot.json that cover a target the plan calls clean (README "Sample output")
-NEWER = {"npm:lodash@4.18.0": "GHSA-f23m-r3pf-42rh, newer than the snapshot, also covers 4.18.0: the fix for it is 4.18.1"}
+NEWER = {"npm:lodash@4.18.0": {"note": "GHSA-f23m-r3pf-42rh, newer than the snapshot, also covers 4.18.0: the fix for it is 4.18.1", "fix": "4.18.1"}}
 
 
 def focus_data(rows: list[dict], index: dict | None = None) -> list[dict]:
@@ -271,7 +271,8 @@ function drawFocus(i){
   const nd=f.n_direct,np=f.n_projects;
   a1.innerHTML=tile(`${np}<small>of</small>${D.nproj}`,`${plural(D.nproj,'project','projects')} reached, `+(nd===np?'all direct':nd===0?'none direct':`${nd} direct`))+
     tile(sevName(f.worst),'worst flaw','',col(f.worst))+
-    (f.fix_to?tile('&rarr; '+esc(f.fix_to),'fix: upgrade '+esc(f.name),'fix'):tile('none','no safe version found'));
+    (!f.fix_to?tile('none','no safe version found'):(nw=>nw?tile('&rarr; '+esc(nw.fix),`fix; snapshot result ${esc(f.fix_to)}`,'fix')
+      :tile('&rarr; '+esc(f.fix_to),'fix: upgrade '+esc(f.name),'fix'))(newer(f.id,f.name,f.fix_to)));
   const first=f.nodes.find(n=>n.id===H.get('sel'))?H.get('sel'):null;
   if(first)pick(first);else summary();
 }
@@ -294,8 +295,8 @@ function setHL(pathsOn,sel){
   Object.values(cur._ui.nodes).forEach(o=>o.gg.setAttribute('class','node'+(!pathsOn.length||nk.has(o.n.id)?'':' dim')+(o.n.id===sel?' sel':'')));
 }
 const newer=(id,name,to)=>D.newer[id.split(':')[0]+':'+name+'@'+to];
-const fixLine=f=>`<div class="fixline">${f.fix_to?`Fix: upgrade ${esc(f.name)} to ${esc(f.fix_to)}<small>${esc(newer(f.id,f.name,f.fix_to)||'checked against the loaded advisory snapshot only')}</small>`:`No safe version found: replace or pin around ${esc(f.label)}`}`+
-  (f.reopened_by&&f.reopened_by.length?`<small>a flaw returns in lower versions: ${f.reopened_by.map(esc).join(', ')}</small>`:'')+'</div>';
+const fixLine=f=>{const nw=f.fix_to&&newer(f.id,f.name,f.fix_to);return `<div class="fixline">${nw?`Fix: upgrade ${esc(f.name)} to ${esc(nw.fix)}<small>snapshot result ${esc(f.fix_to)}; ${esc(nw.note)}</small>`:f.fix_to?`Fix: upgrade ${esc(f.name)} to ${esc(f.fix_to)}<small>checked against the loaded advisory snapshot only</small>`:`No safe version found: replace or pin around ${esc(f.label)}`}`+
+  (f.reopened_by&&f.reopened_by.length?`<small>a flaw returns in lower versions: ${f.reopened_by.map(esc).join(', ')}</small>`:'')+'</div>'};
 const projList=(f,ps)=>'<ul class="plist">'+ps.map(pr=>`<li><button type="button" data-p="${esc(pr)}"><u aria-hidden="true"></u>${esc(pr)}<span class="hop">${hops(f.shortest[pr].length-2)}</span></button></li>`).join('')+'</ul>';
 const OSV='https://osv.dev/vulnerability/'; /* a plain link out; nothing is fetched */
 function advHTML(f){const by={};f.advisories.forEach(a=>(by[sevName(a.severity)]=by[sevName(a.severity)]||[a.severity]).push(a));let n=0;
@@ -345,7 +346,7 @@ document.getElementById('cols-note').textContent=D.shown_paths<D.total_paths?` D
 const pnote=t=>`<p class="mut" style="margin:0 0 6px">${t}</p>`;
 document.getElementById('plan').innerHTML=pnote('Targets are checked against the loaded advisory snapshot only. Run <code>blast diff --sync</code> on the upgraded lockfile before you merge it.')+(D.n_steps>D.plan.length?pnote(`The first ${D.plan.length} of ${D.n_steps} steps.`):'')+(D.uncovered&&D.plan.length?pnote(`${D.uncovered} known ${plural(D.uncovered,'flaw is','flaws are')} not covered by any step.`):'')+(D.plan.length?
  `<table class="fp"><tr><th>Package</th><th>Severity</th><th>Upgrade to</th><th class="n" title="the first number is what the loaded advisories show for that package alone; the larger one depends on the new release dropping vulnerable dependencies">Could clear</th></tr>`+D.plan.map(s=>{const v=s.package.split('@').pop(),nm=short(s.package).slice(0,short(s.package).lastIndexOf('@'));
-  return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td>${badge(s.worst)}</td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to)+(newer(s.package,nm,s.upgrade_to)?`<small>${esc(newer(s.package,nm,s.upgrade_to))}</small>`:''):esc(s.role==='direct dependency'?'direct dependency':'parent package')}</td><td class="n">${s.own}${s.downstream?`<small>up to ${s.own+s.downstream} if the new release drops its old dependencies</small>`:''}</td></tr>`}).join('')+'</table>'
+  return `<tr title="${esc(s.role)}: ${s.own} own, ${s.downstream} downstream (unverified)"><td><b>${esc(nm)}</b><small>${esc(v)} in ${s.projects.map(esc).join(', ')}</small></td><td>${badge(s.worst)}</td><td class="ver${s.upgrade_to?'':' dim'}">${s.upgrade_to?esc(s.upgrade_to)+(newer(s.package,nm,s.upgrade_to)?`<small>${esc(newer(s.package,nm,s.upgrade_to).note)}</small>`:''):esc(s.role==='direct dependency'?'direct dependency':'parent package')}</td><td class="n">${s.own}${s.downstream?`<small>up to ${s.own+s.downstream} if the new release drops its old dependencies</small>`:''}</td></tr>`}).join('')+'</table>'
  :(D.uncovered?'<p>The plan found no upgrade that covers '+D.uncovered+' known '+plural(D.uncovered,'flaw','flaws')+'.</p>':'<p>No known flaws found.</p>'));
 /* open on the package that reaches the most projects (the cross-project story); #focus=N overrides */
 const wide=D.focus.reduce((b,f,i)=>f.n_projects>D.focus[b].n_projects?i:b,0);
