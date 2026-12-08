@@ -20,7 +20,7 @@ MAX_FOCUS = 14  # vulnerable packages offered as the centre of the blast view
 MAX_FOCUS_PATHS = 40
 MAX_DRILLS = 12  # packages offered in the incident-drill ripple
 DRILL_DEFAULT = "npm:braces"
-# advisories known to be newer than data/osv-snapshot.json that cover a target the plan calls clean (README "Sample output")
+# advisories known to be newer than data/osv-snapshot.json that cover a target the plan calls clean (docs/REFERENCE.md "Sample output")
 NEWER = {"npm:lodash@4.18.0": {"note": "GHSA-f23m-r3pf-42rh, newer than the snapshot, also covers 4.18.0: the fix for it is 4.18.1", "fix": "4.18.1"}}
 
 
