@@ -24,8 +24,10 @@ flowchart LR
 
 Three words first:
 - **Lockfile:** the file that lists every package version a project installs, such as `package-lock.json` or `uv.lock`.
-- **Advisory:** a public notice that some versions of a package have a security problem. Blast reads them from [OSV.dev](https://osv.dev).
+- **Advisory:** a public notice that some versions of a package have a security problem.
 - **Exposure:** one advisory that reaches one of your projects, directly or through other packages.
+
+**Where the security data comes from:** [OSV.dev](https://osv.dev), a free, open database of known security problems in open-source packages, run by Google. It gathers advisories from GitHub (GHSA), the Python packaging community (PYSEC) and the Rust community (RustSec). Blast uses a saved copy, and `blast advisories sync` fetches the latest.
 
 Blast puts the lockfiles of all your projects into one graph and links it to the advisories. The demo uses five projects built from real lockfiles.
 
