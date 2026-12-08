@@ -3,7 +3,7 @@
 Blast tells you which of your projects use a package with a known security problem.
 It is built for developers, or the AI coding assistants working with them, who look after several projects and have to manage many different libraries.
 
-- Demo video (1:27): https://youtu.be/iGBpko4YfHo. It shows the three questions below on five demo projects, then how to run Blast.
+- Demo video (1:59): https://youtu.be/_KisyIYj3e4. It shows the three questions below on five demo projects, then how to run Blast.
 - Live viewer, no install: https://jaimejarauta.github.io/relate-blast/blast-demo.html
 - Repository: https://github.com/jaimejarauta/relate-blast
 

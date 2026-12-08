@@ -8,7 +8,7 @@
 
 **Built with (tags):** relate, neo4j, cypher, python, mcp, osv
 
-**Try it out links:** GitHub repo (public, topic `relate`): https://github.com/jaimejarauta/relate-blast. Demo video: https://youtu.be/iGBpko4YfHo. Live viewer (no install): https://jaimejarauta.github.io/relate-blast/blast-demo.html.
+**Try it out links:** GitHub repo (public, topic `relate`): https://github.com/jaimejarauta/relate-blast. Demo video: https://youtu.be/_KisyIYj3e4. Live viewer (no install): https://jaimejarauta.github.io/relate-blast/blast-demo.html.
 
 ## Project description (paste into "About the project"; the ### headings are Devpost's suggested template, not separate fields)
 
