@@ -1,0 +1,19 @@
+One package with a security hole can hide in many of your projects. Blast reads all your projects at once and shows where it is.
+
+Here we can see which projects use a package with a security hole. This one is lodash, a widely used JavaScript library. Three of our five projects use it.
+
+Some packages come in through other packages, not directly. Click one, and Blast shows the chain that brings it in.
+
+Click a project, and its chains light up.
+
+Now let's see which upgrade fixes the most. For lodash, this box shows the version to upgrade to. The safe version today is 4.18.1, not 4.18.0.
+
+For all projects at once, one command ranks the upgrades. The first upgrade on the list could fix the most problems. Some upgrades help several projects at once.
+
+Now let's check a code change before merging. It fixes some problems, but it adds more new ones. Most of the new ones come from a single package. So the command fails, and an automatic check can block the merge.
+
+Now let's see how to run it. Download Blast and install it with these two commands. This one opens the page we just used. These two rank the upgrades and check a change.
+
+AI coding assistants can ask Blast too, before they change a package. Here a test tool asks about lodash, the way an assistant would.
+
+Blast is built on Relate, a database from Neo4j that keeps everything in one file. It is free and open source.
