@@ -325,6 +325,9 @@ _INCLUDE = re.compile(r"^(?:-r|--requirement)(?:=|\s*)(\S.*)$")
 
 
 _CONSTRAINT = re.compile(r"^(?:-c|--constraint)(?:=|\s*)(\S.*)$")
+# pip options that pick where or how a pin is fetched, never which version: anything else (-e, unknown flags) is not read
+_KNOWN_OPTION = re.compile(r"^(?:-c|--constraint|-i|--index-url|--extra-index-url|--no-index|-f|--find-links|--no-binary|--only-binary"
+                           r"|--prefer-binary|--require-hashes|--pre|--trusted-host|--use-feature)(?=$|[\s=])")
 
 
 def _logical_lines(path: str) -> list[str]:
@@ -467,8 +470,8 @@ def parse_requirements(path: str, project: str, python: str | None = None, platf
                 continue
             if active:  # a pin whose marker is false is not installed here, so it is not in the graph
                 lock.direct[_add(lock, m.group(1), m.group(2))] = False
-        elif not line.startswith("-") or line.startswith(("-e", "--editable")):
-            lock.skipped.append(line)  # unpinned, ranged, URL or editable: not a version Blast can match
+        elif not line.startswith("-") or not _KNOWN_OPTION.match(line):
+            lock.skipped.append(line)  # unpinned, ranged, URL, editable or an unknown option: not a version Blast can match
     return lock
 
 
@@ -481,19 +484,79 @@ PARSERS = {
 }
 
 
+def _need(ok, why: str) -> None:
+    if not ok:
+        raise ValueError(why)
+
+
+def _is_str(x) -> bool:
+    return isinstance(x, str) and x.strip() != ""
+
+
+def _str_map(x) -> bool:
+    return isinstance(x, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in x.items())
+
+
+def _uv_deps(deps, where: str) -> None:
+    _need(isinstance(deps, list), f"{where} is not a list")
+    for d in deps:
+        _need(isinstance(d, dict) and _is_str(d.get("name")), f"{where} has an entry without a name")
+        for k in ("version", "marker"):
+            _need(k not in d or _is_str(d[k]), f"{where}: {d['name']} has a {k} that is not text")
+        _need("extra" not in d or (isinstance(d["extra"], list) and all(isinstance(x, str) for x in d["extra"])), f"{where}: {d['name']} has extras that are not a list")
+
+
 def _check_shape(path: str) -> None:
-    """The top-level structure each parser relies on, so a malformed file is refused instead of read as empty."""
+    """Every entry each parser relies on, with the right type, so a malformed file is refused instead of read as partial or empty.
+
+    Errors are plain messages: ``parse_lockfile`` prefixes them with "<path>: not a valid <format>".
+    """
     base = os.path.basename(path)
     if base == "package-lock.json":
-        if not isinstance(json.load(open(path)), dict):
-            raise ValueError(f"{path}: not a valid package-lock.json (the top level is not an object)")
+        data = json.load(open(path))
+        _need(isinstance(data, dict), "the top level is not an object")
+        pk = data.get("packages")
+        if not isinstance(pk, dict):
+            return  # parse_npm says why (lockfile v1, or no root entry)
+        for key, m in pk.items():
+            _need(isinstance(m, dict), f"entry {key!r} is not an object")
+            installed = key.startswith("node_modules/") or "/node_modules/" in key
+            _need(not (installed and not m.get("link")) or _is_str(m.get("version")), f"{key} has no exact version")
+            _need("version" not in m or _is_str(m["version"]), f"{key or 'the root entry'} has a version that is not text")
+            _need("name" not in m or _is_str(m["name"]), f"{key or 'the root entry'} has a name that is not text")
+            for role in ("dependencies", "optionalDependencies", "peerDependencies", "devDependencies"):
+                _need(role not in m or _str_map(m[role]), f"{key or 'the root entry'}: {role} is not a map of names to versions")
         return
     data = tomllib.load(open(path, "rb"))
     pkgs = data.get("package", [])
-    if not isinstance(pkgs, list) or not all(isinstance(p, dict) and isinstance(p.get("name"), str) for p in pkgs):
-        raise ValueError(f"{path}: not a valid {base} (every [[package]] needs a name)")
-    if base in ("uv.lock", "Cargo.lock") and not pkgs:  # both always list the project itself
-        raise ValueError(f"{path}: not a valid {base} (no [[package]] entries, not even the project itself)")
+    _need(isinstance(pkgs, list) and all(isinstance(p, dict) and _is_str(p.get("name")) for p in pkgs), "every [[package]] needs a name")
+    if base in ("uv.lock", "Cargo.lock"):
+        _need(pkgs, "no [[package]] entries, not even the project itself")  # both always list the project itself
+    if base == "poetry.lock":
+        _need(isinstance(data.get("metadata"), dict) and data["metadata"], "no [metadata] table, so the file may be truncated")
+    for p in pkgs:
+        n = p["name"]
+        _need("version" not in p or _is_str(p["version"]), f"{n} has a version that is not text")
+        if base == "uv.lock":
+            src = p.get("source", {})
+            _need(isinstance(src, dict), f"{n} has a source that is not a table")
+            local = any(k in src for k in ("virtual", "editable", "directory", "path"))  # the project, workspace members and local paths may omit a version
+            _need(local or "version" in p, f"{n} has no exact version")
+            _uv_deps(p.get("dependencies", []), f"{n} dependencies")
+            for kind in ("optional-dependencies", "dev-dependencies"):
+                grp = p.get(kind, {})
+                _need(isinstance(grp, dict), f"{n} {kind} is not a table")
+                for g, deps in grp.items():
+                    _uv_deps(deps, f"{n} {kind}.{g}")
+        elif base == "Cargo.lock":
+            _need("version" in p, f"{n} has no exact version")
+            _need("source" not in p or _is_str(p["source"]), f"{n} has a source that is not text")
+            deps = p.get("dependencies", [])
+            _need(isinstance(deps, list) and all(_is_str(d) for d in deps), f"{n} dependencies is not a list of crate names")
+        else:  # poetry.lock
+            _need("version" in p, f"{n} has no exact version")
+            deps = p.get("dependencies", {})
+            _need(isinstance(deps, dict) and all(isinstance(s, (str, dict, list)) for s in deps.values()), f"{n} dependencies is not a table")
 
 
 def find_lockfiles(path: str) -> list[str]:
@@ -523,8 +586,10 @@ def parse_lockfile(path: str, project: str | None = None, python: str | None = N
         lock = PARSERS[base](path, proj, python, platform) if base == "requirements.txt" else PARSERS[base](path, proj)
     except ValueError as e:  # bad JSON or TOML, bad UTF-8, or a check above
         raise ValueError(str(e) if str(e).startswith(path) else f"{path}: not a valid {base} ({e})") from None
-    except (AttributeError, KeyError, TypeError) as e:  # right syntax, wrong structure
+    except (AttributeError, KeyError, TypeError, IndexError) as e:  # right syntax, wrong structure
         raise ValueError(f"{path}: not a valid {base} (unexpected structure: {type(e).__name__} {e})") from None
+    except OSError as e:  # a missing or unreadable file, an -r include among them: callers only handle ValueError
+        raise ValueError(f"{path}: cannot read {e.filename or path} ({e.strerror or e})") from None
     lock.auto_name = project is None
     lock.target = (python, platform)
     return lock

@@ -137,7 +137,7 @@ def _lockfile_verdict(store: Store, project: str, candidate: str, python: str | 
                 "Or compare two files directly with `blast diff OLD NEW`."}
     try:
         old, new, introduced, resolved, _ = compare(recs, current, candidate, python, platform)
-    except ValueError as e:  # unreadable or malformed lockfile: never a pass
+    except (ValueError, OSError) as e:  # unreadable, missing or malformed lockfile (an -r include too): never a pass or a crash
         return {"verdict": "inconclusive", "reason": f"Inconclusive: {e}"}
     out = {"project": project, "introduced": len(introduced), "resolved": len(resolved), "unchecked_lines": len(new.skipped),
            "new_findings": [{"advisory": r["advisory"], "severity": r["severity"], "package": r["package"].split(":", 1)[-1]}

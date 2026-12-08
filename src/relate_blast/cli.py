@@ -345,12 +345,12 @@ def main(argv: list[str] | None = None) -> None:
         if a.cmd in ("exposure", "fix", "shared", "why", "check", "drill", "spof", "viz"):
             for msg in ingest.incomplete(store):  # saved at scan time: a later report must not look complete
                 print(f"warning: incomplete graph, so an empty or clean answer is not proof. {clean(msg)}", file=sys.stderr)
-    except (FileNotFoundError, ValueError) as e:
-        print(f"blast: {e}", file=sys.stderr)
-        sys.exit(2)  # exit 1 is kept for "a confirmed new finding"
     except (urllib.error.URLError, TimeoutError) as e:  # a timeout while reading the answer is a TimeoutError, not a URLError
         print(f"blast: cannot reach osv.dev ({getattr(e, 'reason', e) or 'timed out'}); try again online", file=sys.stderr)
         sys.exit(2)  # incomplete check, same code as the other "could not fully check" exits
+    except (OSError, ValueError) as e:  # any other parse or IO error (both network errors above are OSErrors too)
+        print(f"blast: {e}", file=sys.stderr)
+        sys.exit(2)  # exit 1 is kept for "a confirmed new finding"
 
 
 if __name__ == "__main__":

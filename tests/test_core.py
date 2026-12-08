@@ -44,7 +44,7 @@ def test_requirements_and_poetry(tmp_path):
     assert set(lk.direct) == {"PyPI:flask@2.0.1", "PyPI:requests@2.0"}
     (tmp_path / "poetry.lock").write_text(
         '[[package]]\nname = "app-dep"\nversion = "1.0"\n[package.dependencies]\nleaf = ">=1"\n'
-        '[[package]]\nname = "leaf"\nversion = "2.0"\n'
+        '[[package]]\nname = "leaf"\nversion = "2.0"\n' + _POETRY_META
     )
     pl = parse_lockfile(str(tmp_path / "poetry.lock"), "p")
     assert pl.direct == {"PyPI:app-dep@1.0": False} and ("PyPI:app-dep@1.0", "PyPI:leaf@2.0") in pl.edges
@@ -1318,7 +1318,7 @@ def test_baseline_hash_covers_the_pyproject_beside_poetry_lock(tmp_path):
     lock = '[[package]]\nname = "pillow"\nversion = "10.0.0"\n'
     for d in ("app", "copy"):
         (tmp_path / d).mkdir()
-        (tmp_path / d / "poetry.lock").write_text(lock)
+        (tmp_path / d / "poetry.lock").write_text(lock + _POETRY_META)
         (tmp_path / d / "pyproject.toml").write_text('[project]\nname = "x"\ndependencies = ["pillow"]\n')
     ingest.scan_paths(s, [str(tmp_path / "app" / "poetry.lock")], project="app")
     assert gate.lockfile_verdict(s, "app", str(tmp_path / "copy" / "poetry.lock"))["verdict"] == "pass"
@@ -1430,7 +1430,7 @@ def test_poetry_marker_change_in_pyproject_is_inconclusive(tmp_path):
     paths = []
     for d, mk in (("o", "linux"), ("n", "darwin")):
         (tmp_path / d).mkdir()
-        (tmp_path / d / "poetry.lock").write_text(lock)
+        (tmp_path / d / "poetry.lock").write_text(lock + _POETRY_META)
         (tmp_path / d / "pyproject.toml").write_text(f'[project]\nname = "x"\ndependencies = ["pillow ; sys_platform == \'{mk}\'"]\n')
         paths.append(str(tmp_path / d / "poetry.lock"))
     assert _diff_code(db, *paths) == 2
@@ -1488,9 +1488,12 @@ def _feed(tmp_path, asked, pkgs=("pillow",)):
     return db
 
 
+_POETRY_META = '[metadata]\nlock-version = "2.0"\n'
+
+
 def _poetry(tmp_path, name, deps, lock=""):
     (tmp_path / name).mkdir()
-    (tmp_path / name / "poetry.lock").write_text(lock or '[[package]]\nname = "pillow"\nversion = "9.5.0"\n[[package]]\nname = "six"\nversion = "1.0"\n')
+    (tmp_path / name / "poetry.lock").write_text((lock or '[[package]]\nname = "pillow"\nversion = "9.5.0"\n[[package]]\nname = "six"\nversion = "1.0"\n') + _POETRY_META)
     (tmp_path / name / "pyproject.toml").write_text(f'[project]\nname = "x"\ndependencies = {json.dumps(deps)}\n')
     return str(tmp_path / name / "poetry.lock")
 
@@ -2155,3 +2158,49 @@ def test_diff_with_a_valid_but_empty_candidate_is_inconclusive(tmp_path):
     with pytest.raises(SystemExit) as e:
         cli.main(["--db", db, "diff", old, new, "--fail-on-new"])
     assert e.value.code == 2
+
+
+_CARGO_OK = '[[package]]\nname = "app"\nversion = "0.1.0"\ndependencies = ["smallvec"]\n[[package]]\nname = "smallvec"\nversion = "1.0.0"\nsource = "registry+x"\n'
+_NPM_OK = json.dumps({"lockfileVersion": 3, "packages": {"": {"dependencies": {"lodash": "4.17.15"}}, "node_modules/lodash": {"version": "4.17.15"}}})
+_UV_HEAD = 'version = 1\n[[package]]\nname = "app"\nversion = "0.1"\nsource = { virtual = "." }\ndependencies = [{ name = "pillow" }]\n'
+
+
+@pytest.mark.parametrize("fname,old,new,says", [
+    ("package-lock.json", _NPM_OK, json.dumps({"lockfileVersion": 3, "packages": {"": {"dependencies": {"lodash": "4.17.15"}}, "node_modules/lodash": {}}}), "not a valid package-lock.json"),
+    ("package-lock.json", _NPM_OK, json.dumps({"lockfileVersion": 3, "packages": {"": {"dependencies": ["lodash"]}, "node_modules/lodash": {"version": "4.17.15"}}}), "not a valid package-lock.json"),
+    ("uv.lock", _UV_HEAD + _PIL, _UV_HEAD + '[[package]]\nname = "pillow"\nsource = { registry = "x" }\n', "not a valid uv.lock"),
+    ("uv.lock", _UV_HEAD + _PIL, _UV_HEAD + '[[package]]\nname = "pillow"\nversion = 9\nsource = { registry = "x" }\n', "not a valid uv.lock"),
+    ("Cargo.lock", _CARGO_OK, _CARGO_OK.replace('dependencies = ["smallvec"]', 'dependencies = "smallvec"'), "not a valid Cargo.lock"),
+    ("Cargo.lock", _CARGO_OK, _CARGO_OK.replace('version = "1.0.0"\n', ''), "not a valid Cargo.lock"),
+    ("poetry.lock", '[[package]]\nname = "pillow"\nversion = "9.5.0"\n' + _POETRY_META, '[[package]]\nname = "six"\nversion = "1.0"\n', "not a valid poetry.lock"),
+    ("requirements.txt", "pillow==9.5.0\n", "six==1.0\n--frobnicate\n", "not checked"),
+    ("requirements.txt", "pillow==9.5.0\n", "six==1.0\npillow>=10\n", "not checked"),
+    ("requirements.txt", "pillow==9.5.0\n", "six==1.0\n-r missing.txt\n", "cannot read"),
+])
+def test_malformed_or_incomplete_candidate_never_reads_as_resolved(tmp_path, capsys, fname, old, new, says):
+    """A candidate Blast cannot fully read: diff exits 2 and the gate says inconclusive, never a pass, a resolved count or a crash."""
+    from relate_blast import cli, gate
+    db = str(tmp_path / "feed.rl")
+    adv = lambda eco, pkg, fixed: {"id": f"GHSA-{pkg}", "aliases": [], "ecosystem": eco, "package": pkg, "severity": "HIGH",
+                                   "summary": "bad", "ranges": [{"introduced": "0", "fixed": fixed}], "versions": []}
+    advisories.load_records(Store(db), [adv("npm", "lodash", "4.18.0"), adv("PyPI", "pillow", "10"), adv("crates.io", "smallvec", "9.0.0")],
+                            ["npm:lodash@4.17.15", "PyPI:pillow@9.5.0", "PyPI:six@1.0", "crates.io:smallvec@1.0.0"])
+    for d, body in (("old", old), ("new", new)):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / fname).write_text(body)
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", str(tmp_path / "old" / fname), str(tmp_path / "new" / fname), "--fail-on-new"])
+    out, err = capsys.readouterr()
+    assert e.value.code == 2 and says in err and "Traceback" not in err and "resolved: 1" not in out
+    s = Store(db)
+    ingest.scan_paths(s, [str(tmp_path / "old")], project="app")
+    v = gate.lockfile_verdict(s, "app", str(tmp_path / "new" / fname))
+    assert v["verdict"] == "inconclusive" and "resolved" not in v and says in v["reason"]
+
+
+def test_requirements_options_that_only_pick_an_index_are_read(tmp_path):
+    p = tmp_path / "requirements.txt"
+    p.write_text("--index-url https://x/simple\n--extra-index-url=https://y\n--pre\n-c c.txt\nsix==1.0\n--frobnicate\n-e ./local\n")
+    (tmp_path / "c.txt").write_text("")
+    assert parse_lockfile(str(p)).skipped == ["--frobnicate", "-e ./local"]
