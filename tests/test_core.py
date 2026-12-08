@@ -1165,6 +1165,25 @@ def test_a_sync_with_zero_findings_is_a_loaded_feed_and_diff_sync_is_remembered(
     assert "No advisory feed" not in v["reason"] and "never checked" not in v["reason"]
 
 
+def test_diff_sync_judges_the_feed_it_wrote_not_the_one_it_read(tmp_path, monkeypatch):
+    """A refresh landing while diff --sync asks osv.dev must count: its new finding fails the gate."""
+    from relate_blast import cli
+    db = str(tmp_path / "race.rl")
+    old, new = _reqs(tmp_path, "old", "pillow==10.0.0\n"), _reqs(tmp_path, "new", "pillow==10.1.0\n")
+    ingest.scan_paths(Store(db), [old], project="app")
+    monkeypatch.setattr(advisories, "fetch_osv", lambda t: [])
+    advisories.sync_osv(Store(db))  # clean feed, 10.1.0 never asked about
+    bad = {"id": "REFRESHED", "aliases": [], "ecosystem": "PyPI", "package": "pillow", "severity": "HIGH", "summary": "",
+           "ranges": [{"introduced": "10.1.0", "fixed": "10.2.0"}], "versions": []}
+    def refresh_meanwhile(t):  # another process refreshes the feed while diff waits on osv.dev
+        advisories.load_records(Store(db), [bad], ["PyPI:pillow@10.0.0"])
+        return []
+    monkeypatch.setattr(advisories, "fetch_osv", refresh_meanwhile)
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--db", db, "diff", old, new, "--fail-on-new", "--sync"])
+    assert e.value.code == 1
+
+
 def test_offline_sync_is_one_line(tmp_path, monkeypatch, capsys):
     import urllib.error
     from relate_blast import cli
@@ -2087,6 +2106,6 @@ def test_sync_add_merges_into_the_feed_stored_at_write_time(tiny):
     advisories.load_records(tiny, [], [])
     stale = advisories.export_records(tiny)  # what diff read before the refresh
     advisories.load_records(tiny, [adv("REFRESHED", "c")], ["npm:c@1.1.0"])  # the concurrent refresh
-    advisories.load_records(tiny, stale + [adv("SYNCED", "e")], ["npm:e@1.0.0"], add=True)
+    advisories.merge_records(tiny, stale + [adv("SYNCED", "e")], ["npm:e@1.0.0"])
     assert {r["id"] for r in advisories.export_records(tiny)} == {"REFRESHED", "SYNCED"}
     assert {"npm:c@1.1.0", "npm:e@1.0.0"} <= advisories.queried(tiny)

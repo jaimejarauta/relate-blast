@@ -138,19 +138,27 @@ def has_feed(store: Store) -> bool:
     return bool(store.run("MATCH (f:Feed) RETURN f.queried AS q"))
 
 
-def load_records(store: Store, records: list[dict], queried: list[str] | None = None, add: bool = False) -> int:
+def load_records(store: Store, records: list[dict], queried: list[str] | None = None) -> int:
     """Swap in the advisories, recompute AFFECTS edges and record which versions the feed was queried for.
 
     One write session. Returns the number of AFFECTS edges. A feed that does not say what it was queried for
-    covers no version: the gate then calls every candidate version unchecked. With ``add`` the records and
-    versions join the feed as stored now, read under the same write lock, so a concurrent refresh cannot
-    leave a version marked checked without its advisories.
+    covers no version: the gate then calls every candidate version unchecked.
     """
     with store.session(write=True) as db:
-        if add:
-            records = dedupe(_export(db) + list(records))
-            queried = sorted(_queried(db) | set(queried or []))
         return _swap(db, records, queried)
+
+
+def merge_records(store: Store, records: list[dict], queried: list[str]) -> tuple[list[dict], set[str]]:
+    """Add records and queried versions to the feed as stored now, under one write lock, and return the merged feed.
+
+    A concurrent refresh cannot leave a version marked checked without its advisories, and the caller's verdict
+    reads exactly the records and coverage that were written.
+    """
+    with store.session(write=True) as db:
+        records = dedupe(_export(db) + list(records))
+        asked = _queried(db) | set(queried)
+        _swap(db, records, sorted(asked))
+        return records, asked
 
 
 def _swap(db, records: list[dict], queried: list[str] | None) -> int:
