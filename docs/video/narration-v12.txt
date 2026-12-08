@@ -1,0 +1,23 @@
+One package with a known security problem can hide in many projects. Known security problems come from OSV.dev, a free, open database run by Google. Blast reads all your projects at once and shows where it is.
+
+Here we can see which projects use a package with a known security problem. This one is lodash, a widely used JavaScript library. Three of our five projects use it.
+
+Pick another package, and the picture changes. Pillow reaches just one project.
+
+Some packages come in through other packages. Blast shows the chain that brings it in, step by step.
+
+Now let's see which upgrade fixes the most. For lodash, this box shows the version to upgrade to.
+
+One command ranks the upgrades for all projects. Some upgrades help several projects at once.
+
+Now let's check a code change before merging. It fixes some problems, but it adds more new ones. Most of the new ones come from a single package. So the command fails, and the merge can be blocked.
+
+Now let's see how to run it. Download Blast and install it with these two commands. Then open the page, rank the upgrades, or check a change.
+
+We also built an MCP server. MCP is an open standard that AI assistants, like Claude Code or Cursor, use to call tools.
+
+So an assistant can ask Blast before it changes a package.
+
+Here a test tool asks about lodash, the way an assistant would.
+
+Blast tells you which of your projects use a package with a known security problem. It is built on Relate, Neo4j's database in a single file.
