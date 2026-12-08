@@ -27,20 +27,23 @@ Three words first:
 - **Advisory:** a public notice that some versions of a package have a security problem. Blast reads them from [OSV.dev](https://osv.dev).
 - **Exposure:** one advisory that reaches one of your projects, directly or through other packages.
 
-Blast puts the lockfiles of all your projects into one graph and links it to the advisories. The demo uses five projects built from real lockfiles and 226 advisories saved on 2026-11-29.
+Blast puts the lockfiles of all your projects into one graph and links it to the advisories. The demo uses five projects built from real lockfiles.
 
 1. **A package turns out to be unsafe. Which of my projects use it?**
    - Command: `blast drill npm:braces`
    - Demo answer: 3 of 5 projects use `braces`, none of them directly.
    - It also shows the chain, for example `webshop -> mocha -> chokidar -> braces`.
-2. **Which upgrades fix the most?**
+   - With this, you see at once every project an unsafe package reaches, even when no project installs it directly.
+2. **Which upgrades remove the most security problems?**
    - Command: `blast fix`
    - Demo answer: four upgrades could clear 142 of the 208 exposures.
    - Two of them (`express`, `lodash`) help several projects at once, because those projects share the same package version.
+   - With this, you know which upgrades to do first.
 3. **Will this change make things worse?**
    - Command: `blast diff OLD NEW`
    - Demo answer: a proposed update for `webshop` removes 23 problems and adds 36.
    - With `--fail-on-new`, the command fails, so your automatic checks can block the change.
+   - With this, you can check a dependency update before you merge it.
 
 Tools like `npm audit` and Dependabot answer these questions one project at a time. Blast does not find more problems than they do. What it adds is one view across all your projects. [docs/REFERENCE.md](docs/REFERENCE.md) compares them.
 
@@ -78,7 +81,11 @@ blast diff examples/webshop/package-lock.json examples/candidates/webshop-next/p
 blast viz -o blast.html && open blast.html     # the interactive graph (xdg-open on Linux)
 ```
 
-The viewer has three tabs: Blast radius, All chains and Incident drill. Each has a sentence with the answer next to the picture. Pick a package, then click a project to see its chain and the upgrade path. On large graphs the All chains tab can leave chains out. `docs/blast-demo.html` is a prebuilt copy.
+The viewer is an interactive picture of the graph:
+- It has three tabs: Blast radius, All chains and Incident drill. Each gives the answer in one sentence next to the picture.
+- Pick a package, then click a project to see how the package reaches it and what to upgrade.
+- On big graphs, the All chains tab may not draw every chain.
+- A ready-made copy is in `docs/blast-demo.html`.
 
 To rebuild the store from the bundled lockfiles and advisories, write to a fresh file: `blast --db demo-rebuild.rl demo`. The graph and the results come out the same. The file itself differs because it records scan times.
 
@@ -134,33 +141,33 @@ Example: on the demo candidate lockfile, `check_lockfile_change` answers "fail",
 
 ## How it works
 
-1. **Parse.** Each lockfile becomes a `Project` node, `Package` nodes and dependency edges tagged with the project name.
-2. **Link advisories.** Each advisory gets an `AFFECTS` edge to every stored package version it covers.
-3. **Walk.** Exposure, sharing and the fix plan walk backwards from each advisory to the projects. `blast why` starts from the named package, and the drill asks for one shortest path per project.
-4. **Plan.** `blast fix` is a greedy set cover. It repeatedly picks the upgrade that clears the most remaining exposures, weighted by severity. Each target is re-checked against every loaded advisory for that package.
-5. **Compare.** `blast diff` loads both lockfiles into a throw-away in-memory Relate graph and runs the same exposure query on each.
+1. **Read.** Each lockfile becomes a project and its packages in the graph. Every "depends on" link records which project it belongs to.
+2. **Link.** Each advisory is linked to every package version it affects.
+3. **Follow the chains.** To find who is affected, Blast starts at each advisory and follows the links back to the projects. `blast drill` finds the shortest chain to each project.
+4. **Plan.** `blast fix` keeps picking the upgrade that removes the most remaining problems, giving more weight to serious ones. It checks each suggested version against all loaded advisories.
+5. **Compare.** `blast diff` loads both lockfiles into a temporary graph in memory and asks the same question of each.
 
 [docs/CYPHER.md](docs/CYPHER.md) has the queries and the reasoning behind them.
 
 ## Limits
 
-- **Version matching only.** "Exposed" means a vulnerable version is in the dependency graph. Blast does not check whether your code calls the vulnerable function.
-- **Loaded advisories only.** Blast sees only the advisories in its store. A version that was never queried against OSV can hide an advisory. The counts above are true for the 2026-11-29 snapshot.
-- **Plan targets.** Plan targets are checked against the snapshot only. The snapshot holds advisories for the versions the projects use, so an advisory that starts at the target itself is missed. GHSA-f23m-r3pf-42rh, newer than the snapshot, also covers lodash 4.18.0, and its fix is 4.18.1: upgrade lodash to 4.18.1, not 4.18.0. The viewer says so next to the target. Before you merge, run `blast diff OLD NEW --sync --fail-on-new` with your old and upgraded lockfiles. It checks only versions the store has no coverage for, so it is a check, not a proof.
-- **The plan is a heuristic.** It is not a minimal set. "Downstream" counts assume a new release drops the vulnerable dependency, which Blast does not verify. It also does not check that a project can install the target.
-- **Depth.** Chains are followed for up to 64 hops, counted from a direct dependency.
-- **Inconclusive diffs.** `blast diff` says "inconclusive" instead of passing when it cannot check everything, for example versions the feed never covered or lines without an exact pin.
-- **Lockfile formats.** npm workspaces and `package-lock.json` version 1 are not supported. `uv.lock` markers are ignored. Poetry constraints are not evaluated.
-- **Concurrency.** Relate is a single-process engine. Opening the file per call suits agent tool calls, not heavy writing.
+- **It checks versions, not code.** "Affected" means an unsafe version is installed. Blast does not check whether your code uses the unsafe part.
+- **It only knows the advisories it has loaded.** The numbers above use the advisories saved on 2026-11-29. Newer problems are missed until you run `blast advisories sync`.
+- **Suggested upgrades are checked against those saved advisories only.** For example, a problem found later also affects lodash 4.18.0, the version the demo suggests, so upgrade to 4.18.1. Before you merge, run `blast diff OLD NEW --sync --fail-on-new` on your old and new lockfiles. It is a check, not a proof.
+- **The upgrade plan is a good guess, not the best possible one.** It assumes a new release drops the unsafe package, and it does not check that your project can install it.
+- **Chain length.** Blast follows chains of up to 64 steps, counted from a direct dependency.
+- **Unclear results are reported.** When `blast diff` cannot check everything, for example a version without an exact pin, it says "inconclusive" instead of passing.
+- **Some lockfile features are not supported:** npm workspaces and the old `package-lock.json` version 1. Some details in `uv.lock` and Poetry files are ignored.
+- **One writer at a time.** Blast opens the file for each call. This suits an AI assistant's tool calls, not heavy writing.
 
-The full list, per format and per command, is in [docs/REFERENCE.md](docs/REFERENCE.md#limits-in-full).
+The full list is in [docs/REFERENCE.md](docs/REFERENCE.md#limits-in-full).
 
 ## Data and credits
 
-- `data/blast.rl` is the persistent Relate store, committed to the repository.
-- `data/osv-snapshot.json` is the advisory feed used to build it: OSV.dev records for the packages in `examples/` (224 GHSA, 1 PYSEC, 1 RUSTSEC). Licences, links and the changes Blast makes to the records are in [`data/NOTICE.md`](data/NOTICE.md). GHSA and PYSEC are CC-BY-4.0, and RUSTSEC is CC0.
-- `examples/` holds real lockfiles generated with `npm`, `uv` and `cargo` from deliberately old dependency pins: webshop, admin-portal, legacy-build, ml-api and cli-tool. They contain manifests and lockfiles, with no application logic (the Cargo fixture has an empty `main`). `examples/candidates/webshop-next` is the hypothetical upgraded webshop that `blast diff` uses.
-- `docs/shots/` holds viewer screenshots, and `docs/blast-demo.html` is the prebuilt viewer.
+- `data/blast.rl`: the graph file Blast uses, committed to the repo.
+- `data/osv-snapshot.json`: the 226 advisories used to build it, saved from OSV.dev (224 GHSA, 1 PYSEC, 1 RUSTSEC). GHSA and PYSEC are CC-BY-4.0, and RUSTSEC is CC0. Licences, links and the changes Blast makes are in [`data/NOTICE.md`](data/NOTICE.md).
+- `examples/`: the five demo projects (webshop, admin-portal, legacy-build, ml-api, cli-tool). Their lockfiles are real, made with `npm`, `uv` and `cargo` from deliberately old versions. They hold manifests and lockfiles only, no app code (the Cargo one has an empty `main`). `examples/candidates/webshop-next` is the proposed webshop update that `blast diff` checks.
+- `docs/shots/`: screenshots. `docs/blast-demo.html`: the ready-made viewer.
 
 ### AI and third-party disclosure
 
